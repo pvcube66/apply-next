@@ -126,7 +126,10 @@ fun ProfileForm(vm: AppViewModel) {
     }
     if (level.isNotEmpty()) courses.filter { needsBranch(level, it) }.forEach { course ->
         val picked = branchesOf(p, course).ifEmpty { listOf(if (course == "B.E./B.Tech") CSIT else "Other") }
-        Choices(if (degreeLevel) "$course: branch or main subject" else "Branch or trade (pick every one you have)", BRANCHES, picked) { next ->
+        // A stand-in "Other" shown before anything was picked gives way to the first real pick.
+        val standIn = branchesOf(p, course).isEmpty() && picked == listOf("Other")
+        Choices(if (degreeLevel) "$course: branch or main subject" else "Branch or trade (pick every one you have)", BRANCHES, picked) { chosen ->
+            val next = if (standIn && chosen.size > 1) chosen - "Other" else chosen
             val branches = JSONObject(p.optJSONObject("branches")?.toString() ?: "{}").put(course, JSONArray(next))
             vm.updateProfile {
                 it.put("branches", branches)
@@ -170,11 +173,11 @@ fun ProfileForm(vm: AppViewModel) {
 fun Setup(vm: AppViewModel, onDone: () -> Unit) {
     val p = vm.profile
     val ready = p.has("dob") && p.has("level") && p.has("degree_completed")
-    Column(Modifier.fillMaxSize().background(Bg).verticalScroll(rememberScrollState()).statusBarsPadding()
+    Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding().verticalScroll(rememberScrollState())
         .navigationBarsPadding().imePadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("About you", fontSize = 28.sp, fontWeight = FontWeight.W600)
         Text("This stays on your phone. It is used only to pick the jobs you can apply for.", color = Dim, fontSize = 14.sp)
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color.White).padding(18.dp),
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color.White).animateContentSize().padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) { ProfileForm(vm) }
         Button(onDone, Modifier.fillMaxWidth().height(56.dp), enabled = ready) { Text("Show my jobs") }
         if (!ready) Text("Pick your date of birth, qualification and completion date to continue.", color = Dim,

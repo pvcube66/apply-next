@@ -1,5 +1,8 @@
 package app.applynext.ui
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -82,7 +85,9 @@ fun DetailScreen(vm: AppViewModel, job: Job, onBack: () -> Unit) {
     Box(Modifier.fillMaxSize().background(Bg)) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).imePadding()) {
             // Clipped here, so the slower-moving photo never shows behind the cards below it.
-            Box(Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp))) {
+            val from = LocalShared.current?.opened.orEmpty()
+            Box(Modifier.fillMaxWidth().height(340.dp).travels(from.ifEmpty { "none" })
+                .clip(RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp))) {
                 Photo(job.photo, Modifier.fillMaxSize().graphicsLayer { translationY = scroll.value * .4f })
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     CircleButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", background = Color.White, onClick = onBack)
@@ -127,7 +132,11 @@ fun DetailScreen(vm: AppViewModel, job: Job, onBack: () -> Unit) {
                         }
                     }
                 }
-                AnimatedContent(page, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "page") { p ->
+                AnimatedContent(page, transitionSpec = {
+                    val way = if (targetState > initialState) 1 else -1
+                    (slideInHorizontally(tween(280)) { way * it / 6 } + fadeIn(tween(220))) togetherWith
+                        (slideOutHorizontally(tween(280)) { -way * it / 6 } + fadeOut(tween(120)))
+                }, label = "page") { p ->
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         when (p) {
                             0 -> DetailsPage(vm, job)
@@ -179,7 +188,7 @@ fun DetailScreen(vm: AppViewModel, job: Job, onBack: () -> Unit) {
 
 @Composable
 internal fun InfoCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color.White).padding(18.dp),
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color.White).animateContentSize().padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(title, fontSize = 17.sp, fontWeight = FontWeight.W600)
         content()
@@ -208,7 +217,7 @@ private fun RoleItem(vm: AppViewModel, job: Job, role: Role) {
             }.getOrNull()
         }
     }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Bg).press { open = !open }.padding(14.dp),
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Bg).press { open = !open }.animateContentSize().padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(tag, color = color, fontSize = 12.sp, fontWeight = FontWeight.W600)
         Text(role.name, fontSize = 14.sp, fontWeight = FontWeight.W500)

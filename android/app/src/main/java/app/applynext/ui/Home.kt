@@ -1,5 +1,12 @@
 package app.applynext.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloat
@@ -84,7 +91,7 @@ fun Heading(light: String, bold: String, second: String, modifier: Modifier = Mo
 }
 
 @Composable
-fun HomeScreen(vm: AppViewModel, list: LazyListState, onOpen: (Job) -> Unit) {
+fun HomeScreen(vm: AppViewModel, list: LazyListState, onOpen: (Job, String) -> Unit) {
     var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Filter.FOR_YOU) }
     var searching by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
@@ -137,7 +144,11 @@ fun HomeScreen(vm: AppViewModel, list: LazyListState, onOpen: (Job) -> Unit) {
                         ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(if (f == Filter.IT) LocalField.current else f.label, color = if (on) Color.White else Dim, fontSize = 15.sp)
-                                Text("${counts[f]}", color = if (on) Color.White.copy(alpha = .6f) else Faint, fontSize = 12.sp)
+                                AnimatedContent(counts[f], transitionSpec = {
+                                    (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut())
+                                }, label = "count") { n ->
+                                    Text("$n", color = if (on) Color.White.copy(alpha = .6f) else Faint, fontSize = 12.sp)
+                                }
                             }
                         }
                     }
@@ -151,7 +162,17 @@ fun HomeScreen(vm: AppViewModel, list: LazyListState, onOpen: (Job) -> Unit) {
                 LazyRow(
                     state = row, flingBehavior = rememberSnapFlingBehavior(row),
                     contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) { items(featured, key = { it.id }) { BigCard(it) { onOpen(it) } } }
+                ) { items(featured, key = { it.id }) { job ->
+                        // Cards grow as they reach the front of the row.
+                        val scale = Modifier.graphicsLayer {
+                            val info = row.layoutInfo
+                            val item = info.visibleItemsInfo.find { it.key == job.id } ?: return@graphicsLayer
+                            val away = (kotlin.math.abs(item.offset) / item.size.toFloat()).coerceIn(0f, 1f)
+                            val s = 1f - .08f * away
+                            scaleX = s; scaleY = s; alpha = 1f - .25f * away
+                        }
+                        BigCard(job, scale) { onOpen(job, "card-${job.id}") }
+                    } }
             }
         }
         item(key = "list-title") {
@@ -159,14 +180,14 @@ fun HomeScreen(vm: AppViewModel, list: LazyListState, onOpen: (Job) -> Unit) {
                 "${shown.size}")
         }
         when {
-            vm.loading -> item(key = "loading") { Center { CircularProgressIndicator(color = Ink) } }
+            vm.loading -> item(key = "loading") { Skeleton(Modifier.padding(horizontal = 20.dp)) }
             shown.isEmpty() -> item(key = "empty") {
                 Center { Text(if (vm.refreshing && vm.jobs.isEmpty()) "Getting the job list for the first time.\nThis takes a few minutes."
                     else "Nothing here right now.\nNew jobs are checked about every 30 minutes.", color = Dim,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
             }
             else -> items(shown, key = { "job-${it.id}" }) { job ->
-                JobRow(job, vm.marks[job.id], Modifier.animateItem().padding(horizontal = 20.dp)) { onOpen(job) }
+                JobRow(job, vm.marks[job.id], Modifier.animateItem().padding(horizontal = 20.dp), "home-${job.id}") { onOpen(job, "home-${job.id}") }
             }
         }
     }
@@ -228,9 +249,9 @@ private fun Fact(icon: ImageVector, label: String, value: String, modifier: Modi
 private fun String.short(fallback: String) = Regex("₹\\s?[\\d,.]+( ?[Ll]akhs?)?|\\d[\\d,]*\\+?").find(this)?.value ?: fallback
 
 @Composable
-private fun BigCard(job: Job, onClick: () -> Unit) {
-    Box(Modifier.width(290.dp).height(380.dp).press(onClick)) {
-        Photo(job.photo, Modifier.fillMaxSize().clip(Notched(66.dp)))
+private fun BigCard(job: Job, modifier: Modifier, onClick: () -> Unit) {
+    Box(modifier.width(290.dp).height(380.dp).press(onClick)) {
+        Photo(job.photo, Modifier.fillMaxSize().travels("card-${job.id}").clip(Notched(66.dp)))
         Box(Modifier.align(Alignment.TopEnd).size(58.dp).clip(CircleShape).background(Ink), Alignment.Center) {
             Icon(Icons.Outlined.ArrowOutward, "Open", tint = Color.White)
         }
@@ -260,13 +281,13 @@ fun Chip(text: String, color: Color = Ink, background: Color = Bg) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun JobRow(job: Job, mark: Mark?, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun JobRow(job: Job, mark: Mark?, modifier: Modifier = Modifier, key: String, onClick: () -> Unit) {
     val days = job.daysLeft()
     Row(
         modifier.fillMaxWidth().press(onClick).clip(RoundedCornerShape(28.dp)).background(Color.White).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Photo(job.photo, Modifier.size(84.dp).clip(RoundedCornerShape(20.dp)), shade = false)
+        Photo(job.photo, Modifier.size(84.dp).travels(key).clip(RoundedCornerShape(20.dp)), shade = false)
         Column(Modifier.weight(1f).padding(start = 14.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(job.name, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.W600, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)

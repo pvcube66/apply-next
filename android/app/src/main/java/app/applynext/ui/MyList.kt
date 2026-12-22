@@ -12,7 +12,7 @@ import app.applynext.Job
 import app.applynext.Mark
 
 @Composable
-fun MyListScreen(vm: AppViewModel, onOpen: (Job) -> Unit) {
+fun MyListScreen(vm: AppViewModel, onOpen: (Job, String) -> Unit) {
     val marked = vm.marks.entries.mapNotNull { (id, mark) -> vm.job(id)?.let { it to mark } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -26,7 +26,7 @@ fun MyListScreen(vm: AppViewModel, onOpen: (Job) -> Unit) {
             if (jobs.isNotEmpty()) {
                 item(key = group.name) { SectionTitle(if (group == Mark.SKIP) "Hidden" else group.label, "${jobs.size}") }
                 items(jobs, key = { "${group.name}-${it.id}" }) { job ->
-                    JobRow(job, group, Modifier.animateItem().padding(horizontal = 20.dp)) { onOpen(job) }
+                    JobRow(job, group, Modifier.animateItem().padding(horizontal = 20.dp), "list-${job.id}") { onOpen(job, "list-${job.id}") }
                 }
             }
         }

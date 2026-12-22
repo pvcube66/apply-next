@@ -1,5 +1,11 @@
 package app.applynext
 
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import app.applynext.ui.LocalShared
+import app.applynext.ui.Shared
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -84,56 +90,78 @@ private fun App(vm: AppViewModel, asked: String?, onAsked: () -> Unit) {
 
     // Someone who has not said who they are yet is asked after the welcome screen.
     var described by rememberSaveable { mutableStateOf(vm.store.described) }
-    if (onboarded && !described) {
-        Setup(vm) {
-            described = true
-            vm.refresh()
+    AnimatedContent(
+        targetState = if (!onboarded) 0 else if (!described) 1 else 2,
+        transitionSpec = {
+            (slideInHorizontally(tween(420)) { it } + fadeIn(tween(420))) togetherWith
+                (slideOutHorizontally(tween(420)) { -it / 3 } + fadeOut(tween(250)))
+        },
+        label = "stage",
+    ) { stage ->
+        when (stage) {
+            0 -> Onboarding(vm.profile.optString("name").substringBefore(' ')) {
+                vm.store.onboarded = true
+                onboarded = true
+                if (Build.VERSION.SDK_INT >= 33) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            1 -> Setup(vm) {
+                described = true
+                vm.refresh()
+            }
+            else -> Main(vm, asked, onAsked)
         }
-        return
     }
+}
 
-    if (!onboarded) {
-        Onboarding(vm.profile.optString("name").substringBefore(' ')) {
-            vm.store.onboarded = true
-            onboarded = true
-            if (Build.VERSION.SDK_INT >= 33) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        return
-    }
-
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun Main(vm: AppViewModel, asked: String?, onAsked: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Which photo was tapped, so that one grows into the job page and back.
+    var openFrom by rememberSaveable { mutableStateOf("") }
     val homeList = rememberLazyListState()
     val keep = rememberSaveableStateHolder()
 
     // A tapped alert opens its job.
     LaunchedEffect(asked, vm.jobs) {
-        asked?.let { id -> if (vm.job(id) != null) { openId = id; onAsked() } }
+        asked?.let { id -> if (vm.job(id) != null) { openFrom = ""; openId = id; onAsked() } }
     }
     BackHandler(openId != null) { openId = null }
     BackHandler(openId == null && tab != 0) { tab = 0 }
 
-    Box(Modifier.fillMaxSize().background(Bg)) {
+    SharedTransitionLayout(Modifier.fillMaxSize().background(Bg)) {
         AnimatedContent(
             targetState = openId,
             transitionSpec = {
-                if (targetState != null) (slideInHorizontally(tween(300)) { it / 3 } + fadeIn(tween(300))) togetherWith fadeOut(tween(200))
-                else fadeIn(tween(250)) togetherWith (slideOutHorizontally(tween(250)) { it / 3 } + fadeOut(tween(200)))
+                if (targetState != null) (slideInVertically(tween(380)) { it / 8 } + fadeIn(tween(300))) togetherWith fadeOut(tween(250))
+                else fadeIn(tween(300)) togetherWith (slideOutVertically(tween(320)) { it / 8 } + fadeOut(tween(250)))
             },
             label = "screen",
         ) { id ->
+            CompositionLocalProvider(LocalShared provides Shared(this@SharedTransitionLayout, this, openFrom)) {
             val job = id?.let(vm::job)
             if (job != null) {
                 keep.SaveableStateProvider("job-${job.id}") { DetailScreen(vm, job) { openId = null } }
             } else keep.SaveableStateProvider("tabs") {
                 Box(Modifier.fillMaxSize()) {
-                    keep.SaveableStateProvider("tab-$tab") {
-                        val open: (Job) -> Unit = { openId = it.id }
-                        when (tab) {
-                            0 -> HomeScreen(vm, homeList, open)
-                            1 -> MyListScreen(vm, open)
-                            2 -> ToolkitScreen(vm)
-                            else -> MeScreen(vm)
+                    AnimatedContent(
+                        targetState = tab,
+                        transitionSpec = {
+                            val way = if (targetState > initialState) 1 else -1
+                            (slideInHorizontally(tween(320)) { way * it / 5 } + fadeIn(tween(260, delayMillis = 60))) togetherWith
+                                (slideOutHorizontally(tween(320)) { -way * it / 5 } + fadeOut(tween(120)))
+                        },
+                        label = "tabs",
+                    ) { shown ->
+                        keep.SaveableStateProvider("tab-$shown") {
+                            val open: (Job, String) -> Unit = { job, from -> openFrom = from; openId = job.id }
+                            when (shown) {
+                                0 -> HomeScreen(vm, homeList, open)
+                                1 -> MyListScreen(vm, open)
+                                2 -> ToolkitScreen(vm)
+                                else -> MeScreen(vm)
+                            }
                         }
                     }
                     Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(.75f to Bg, 1f to Bg.copy(alpha = 0f)))
@@ -151,6 +179,7 @@ private fun App(vm: AppViewModel, asked: String?, onAsked: () -> Unit) {
                         }
                     }
                 }
+            }
             }
         }
     }
