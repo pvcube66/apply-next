@@ -18,7 +18,7 @@ Apply Next is an Android app for government job seekers in India. Tell it your a
 state once. It reads new notifications, keeps the ones you are eligible for, explains why, and alerts you before the
 last date. No account, no server, no ads: your details stay on your phone.
 
-**[Screenshots](#-screenshots)** · **[Quick start](#-quick-start)** · **[How it decides](#-how-it-decides)** · **[Limits](#-limits)**
+**[⬇ Download the APK](https://github.com/pvcube66/apply-next/releases/latest)** · **[Screenshots](#-screenshots)** · **[Quick start](#-quick-start)** · **[How it decides](#-how-it-decides)** · **[Limits](#-limits)**
 
 ---
 
@@ -35,7 +35,9 @@ last date. No account, no server, no ads: your details stay on your phone.
 
 ## 🚀 Quick start
 
-You need JDK 17 and the Android SDK (platform 36).
+**Just want the app?** Download the APK from [Releases](https://github.com/pvcube66/apply-next/releases/latest) and open it on your phone.
+
+To build it yourself you need JDK 17 and the Android SDK (platform 36).
 
 ```bash
 git clone https://github.com/pvcube66/apply-next.git
