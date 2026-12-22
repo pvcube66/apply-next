@@ -38,6 +38,7 @@ import app.applynext.AppViewModel
 import app.applynext.Job
 import app.applynext.Mark
 import app.applynext.Role
+import app.applynext.core.sourceLine
 import kotlin.math.roundToInt
 
 /** Fades and slides a block in, a little later for each step. */
@@ -128,7 +129,7 @@ fun DetailScreen(vm: AppViewModel, job: Job, onBack: () -> Unit) {
                 AnimatedContent(page, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "page") { p ->
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         when (p) {
-                            0 -> DetailsPage(job)
+                            0 -> DetailsPage(vm, job)
                             1 -> PreparePage(job)
                             2 -> OfficialPage(job) { reading = it }
                             else -> NotesPage(vm, job)
@@ -194,22 +195,64 @@ private fun Line(label: String, value: String) {
 }
 
 @Composable
-private fun RoleItem(role: Role) {
+private fun RoleItem(vm: AppViewModel, job: Job, role: Role) {
     var open by remember(role) { mutableStateOf(false) }
     val (tag, color) = when (role.status) { "yes" -> "Eligible" to Teal; "check" -> "Check once" to Amber; else -> "Not eligible" to Coral }
+    val reasons = role.reasons + role.good
+    // Worked out only for a role that is opened.
+    val sources = remember(role, open, vm.profile) {
+        if (!open) emptyMap() else reasons.associateWith {
+            runCatching { sourceLine(it, role.name, role.requirement, job.age, job.lastDate, vm.profile) }.getOrNull()
+        }
+    }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Bg).press { open = !open }.padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(tag, color = color, fontSize = 12.sp, fontWeight = FontWeight.W600)
         Text(role.name, fontSize = 14.sp, fontWeight = FontWeight.W500)
-        (role.reasons + role.good).forEach { Text("• $it", color = Dim, fontSize = 12.sp) }
+        reasons.forEach { reason ->
+            Text("• $reason", color = Dim, fontSize = 12.sp)
+            sources[reason]?.let { Text("“$it”", color = Ink, fontSize = 12.sp, modifier = Modifier.padding(start = 10.dp)) }
+        }
         if (role.requirement.isNotBlank()) {
-            Text(if (open) role.requirement else "Tap to read the rule", color = if (open) Ink else Faint, fontSize = 12.sp)
+            if (open) Text("The rule as read from the post", color = Faint, fontSize = 11.sp)
+            Text(if (open) role.requirement else "Tap to see why", color = if (open) Ink else Faint, fontSize = 12.sp)
         }
     }
 }
 
+/** Lets the user overrule the app, and report the mistake. */
 @Composable
-private fun DetailsPage(job: Job) {
+private fun Correction(vm: AppViewModel, job: Job) {
+    val context = LocalContext.current
+    val moved = job.status != job.appStatus
+    InfoCard("Is this right?") {
+        Text(
+            if (moved) "You moved this job to " + (if (job.status == "yes") "For you" else "Rejected") + ". The app had said " +
+                when (job.appStatus) { "yes" -> "you are eligible."; "check" -> "to check once."; else -> "you are not eligible." }
+            else "If the app got it wrong, move the job yourself. Check the official notification first.",
+            color = Dim, fontSize = 13.sp,
+        )
+        @Composable
+        fun choice(label: String, onClick: () -> Unit) =
+            OutlinedButton(onClick, Modifier.fillMaxWidth().height(48.dp)) { Text(label, color = Ink) }
+        if (moved) choice("Undo") { vm.move(job, null) }
+        else {
+            if (job.status != "yes") choice("I can apply: move to For you") { vm.move(job, "yes") }
+            if (job.status != "no") choice("I can't apply: move to Rejected") { vm.move(job, "no") }
+        }
+        TextButton({ context.openLink(reportLink(job)) }, Modifier.fillMaxWidth()) { Text("Report a wrong result on GitHub", color = Dim) }
+    }
+}
+
+/** A half-written GitHub issue. It carries only what is public about the job, nothing about the user. */
+private fun reportLink(job: Job): String {
+    val body = "Job: ${job.url}\nThe app said: ${job.appStatus}\n\nMy qualification (no personal details):\nWhat I expected:\n"
+    return "https://github.com/pvcube66/apply-next/issues/new?title=" + android.net.Uri.encode("Wrong result: ${job.name}") +
+        "&body=" + android.net.Uri.encode(body)
+}
+
+@Composable
+private fun DetailsPage(vm: AppViewModel, job: Job) {
     InfoCard("Key facts") {
         Line("Last date", job.dateText())
         Line("Salary", job.salary)
@@ -219,14 +262,15 @@ private fun DetailsPage(job: Job) {
         Line("Age", job.age)
     }
     val mine = job.myRoles
-    val others = job.roles.filter { it.status != job.status }
+    val others = job.roles.filter { it.status != job.appStatus }
     var all by remember(job.id) { mutableStateOf(false) }
-    InfoCard(if (job.status == "no") "Why not" else "Your roles") {
-        mine.take(if (all) mine.size else 4).forEach { RoleItem(it) }
-        if (all) others.forEach { RoleItem(it) }
+    InfoCard(if (job.appStatus == "no") "Why not" else "Your roles") {
+        mine.take(if (all) mine.size else 4).forEach { RoleItem(vm, job, it) }
+        if (all) others.forEach { RoleItem(vm, job, it) }
         val hidden = mine.size - minOf(mine.size, 4) + others.size
         if (hidden > 0) TextButton({ all = !all }) { Text(if (all) "Show less" else "Show $hidden more roles", color = Ink) }
     }
+    Correction(vm, job)
     Text("Read from a blog post, not the official rules. Confirm in the official notification before paying a fee.",
         color = Dim, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
 }

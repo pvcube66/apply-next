@@ -80,7 +80,7 @@ private const val BACHELOR =
     "bachelor|graduat(e|ion|ed)\\b|b\\.? ?tech|(?-i:\\bB\\. ?E\\b|\\bBE\\b)|\\bdegree\\b|b\\.? ?sc|b\\.? ?com|\\bbca\\b|\\bbba\\b"
 private const val OPTIONAL = "desirable|preferr?(ed|ence|ably|ential)|added advantage|will be an advantage|weightage"
 
-private val SKILL_NEEDS = listOf(
+internal val SKILL_NEEDS = listOf(
     Triple("shorthand|stenograph", "no", "Needs shorthand skill"),
     Triple("\\bgate\\b(?!way)", "gate", ""),
     Triple("\\bnet\\b(?!work)[^.]{0,20}(qualif|score|exam)|ugc[- ]net|csir[- ]net", "check", "Needs NET qualification"),
@@ -104,7 +104,7 @@ private val NUM = "zero one two three four five six seven eight nine ten eleven 
 private const val NOT_NEEDED = "\\b(is|are) not (required|mandatory|needed|necessary)\\b"
 
 /** Removes "desirable / preferred / not required" sentences so they never cause a rejection. */
-private fun dropOptional(text: String) = text.splitBy("(?<=[.;])\\s+(?=[A-Z])|\\n")
+internal fun dropOptional(text: String) = text.splitBy("(?<=[.;])\\s+(?=[A-Z])|\\n")
     .filter { !it.has(OPTIONAL) && !it.has(NOT_NEEDED) }.joinToString("\n")
 
 /** Smallest number of years of experience asked for, or 0. */

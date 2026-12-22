@@ -23,6 +23,8 @@ data class Job(
     val feeInfo: String, val physicalInfo: String, val notification: String, val apply: String,
     val roles: List<Role>, val raw: String,
     val contract: Boolean, val links: List<Pair<String, String>>, val datesInfo: String, val patternInfo: String, val centresInfo: String,
+    /** What the rules said. [status] differs once the user has moved the job. */
+    val appStatus: String = status,
 ) {
     fun daysLeft(today: LocalDate = LocalDate.now()): Long? = lastDate?.let { ChronoUnit.DAYS.between(today, it) }
     /** The blog headline without the "Recruitment 2026 - Apply Online for..." tail. */
@@ -30,7 +32,9 @@ data class Job(
         .replace(Regex("\\s+20\\d\\d(-\\d\\d)?$"), "").trim().ifEmpty { title }
     val posts: Int? = Regex("\\d[\\d,]*").find(vacancies)?.value?.replace(",", "")?.toIntOrNull()
     val closed get() = (daysLeft() ?: 0L) < 0
-    val myRoles get() = roles.filter { it.status == status }
+    val myRoles get() = roles.filter { it.status == appStatus }
+    /** The user's own answer ("yes" or "no") wins over the rules; null goes back to theirs. */
+    fun moved(to: String?) = copy(status = to ?: appStatus)
 
     companion object {
         private fun JSONArray?.strings() = if (this == null) emptyList() else List(length()) { getString(it) }
@@ -125,7 +129,9 @@ class Store(context: Context) {
     /** Marked jobs keep a copy, so an applied job stays in "My list" after it closes. */
     fun kept(): List<Job> {
         val o = JSONObject(prefs.getString("kept", "{}")!!)
-        return o.keys().asSequence().mapNotNull { runCatching { Job.from(JSONObject(o.getString(it))) }.getOrNull() }.toList()
+        val moves = moves()
+        return o.keys().asSequence()
+            .mapNotNull { runCatching { Job.from(JSONObject(o.getString(it))).let { j -> j.moved(moves[j.id]) } }.getOrNull() }.toList()
     }
 
     fun setMark(job: Job, mark: Mark?) {
@@ -134,6 +140,18 @@ class Store(context: Context) {
         if (mark == null) { marks.remove(job.id); kept.remove(job.id) }
         else { marks.put(job.id, mark.name); kept.put(job.id, job.raw) }
         prefs.edit().putString("marks", marks.toString()).putString("kept", kept.toString()).apply()
+    }
+
+    /** Jobs the user moved because the rules got them wrong: job id to "yes" or "no". */
+    fun moves(): Map<String, String> {
+        val o = JSONObject(prefs.getString("moves", "{}")!!)
+        return o.keys().asSequence().associateWith { o.getString(it) }
+    }
+
+    fun setMove(id: String, to: String?) {
+        val o = JSONObject(prefs.getString("moves", "{}")!!)
+        if (to == null) o.remove(id) else o.put(id, to)
+        prefs.edit().putString("moves", o.toString()).apply()
     }
 
     fun note(id: String): String = prefs.getString("note-$id", "")!!
@@ -164,9 +182,14 @@ object Repo {
         Store(c).lastRefresh = 0 // the packed list is only a start, so look for newer jobs
     }
 
+    private fun withMoves(c: Context, jobs: List<Job>): List<Job> {
+        val moves = Store(c).moves()
+        return jobs.map { it.moved(moves[it.id]) }
+    }
+
     /** Last result, so the app opens instantly. */
     suspend fun cached(c: Context): List<Job> = withContext(Dispatchers.IO) {
-        runCatching { Job.list(judged(c).readText()) }.getOrDefault(emptyList())
+        runCatching { withMoves(c, Job.list(judged(c).readText())) }.getOrDefault(emptyList())
     }
 
     suspend fun judge(c: Context): List<Job> = withContext(Dispatchers.IO) {
@@ -183,7 +206,7 @@ object Repo {
                 judged(c).writeText(it)
                 store.judgedKey = key
             }
-            Job.list(json)
+            withMoves(c, Job.list(json))
         }
     }
 

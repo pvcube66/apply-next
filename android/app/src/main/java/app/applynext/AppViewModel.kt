@@ -62,6 +62,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         kept = store.kept()
     }
 
+    /** Move a job to "yes" or "no" by hand, or back to the app's answer with null. */
+    fun move(job: Job, to: String?) {
+        store.setMove(job.id, to)
+        jobs = jobs.map { if (it.id == job.id) it.moved(to) else it }
+        kept = store.kept()
+    }
+
     fun updateProfile(change: (JSONObject) -> Unit) {
         val next = JSONObject(profile.toString()).also(change)
         store.saveProfile(next)
