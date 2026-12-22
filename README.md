@@ -70,6 +70,8 @@ Apprenticeships and internships are left out. Contract jobs are shown with a lab
 
 ## 🧰 What else is inside
 
+- **Several degrees or branches**: pick every one you have; a job counts if any of them fits
+- **Why, on every role**: the line of the post that decided it, and a button to move the job if the app is wrong
 - **Alerts** for new jobs and closing last dates, checked about every 30 minutes
 - **Official notice**: download the PDF, read it in the app, jump to syllabus and exam centres (Android 15+)
 - **My list**: mark jobs as Interested, Preparing or Applied, and keep notes
