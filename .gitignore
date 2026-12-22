@@ -1,0 +1,12 @@
+profile.json
+docs/*.tmp
+__pycache__/
+*.apk
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/seed.json
+data/
+out/
