@@ -169,7 +169,7 @@ fun HomeScreen(vm: AppViewModel, list: LazyListState, onOpen: (Job, String) -> U
                             val item = info.visibleItemsInfo.find { it.key == job.id } ?: return@graphicsLayer
                             val away = (kotlin.math.abs(item.offset) / item.size.toFloat()).coerceIn(0f, 1f)
                             val s = 1f - .08f * away
-                            scaleX = s; scaleY = s; alpha = 1f - .25f * away
+                            scaleX = s; scaleY = s
                         }
                         BigCard(job, scale) { onOpen(job, "card-${job.id}") }
                     } }
@@ -287,7 +287,7 @@ fun JobRow(job: Job, mark: Mark?, modifier: Modifier = Modifier, key: String, on
         modifier.fillMaxWidth().press(onClick).clip(RoundedCornerShape(28.dp)).background(Color.White).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Photo(job.photo, Modifier.size(84.dp).travels(key).clip(RoundedCornerShape(20.dp)), shade = false)
+        Photo(job.photo, Modifier.size(84.dp).travels(key).clip(RoundedCornerShape(20.dp)), shade = false, small = true)
         Column(Modifier.weight(1f).padding(start = 14.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(job.name, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.W600, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)

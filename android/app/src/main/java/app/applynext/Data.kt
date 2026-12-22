@@ -182,6 +182,23 @@ object Repo {
         Store(c).lastRefresh = 0 // the packed list is only a start, so look for newer jobs
     }
 
+    // The saved list is turned into objects once, not again for every reader.
+    private var read: Pair<String, List<Job>>? = null
+
+    @Synchronized
+    private fun saved(c: Context): List<Job> {
+        val file = judged(c)
+        val stamp = "${file.lastModified()}-${file.length()}"
+        read?.let { (at, jobs) -> if (at == stamp) return jobs }
+        return Job.list(file.readText()).also { read = stamp to it }
+    }
+
+    /**
+     * Reading and checking jobs leaves a lot of throwaway data behind. The collector keeps that
+     * memory reserved unless asked, so this hands it back once the work is done.
+     */
+    fun tidy() = Runtime.getRuntime().gc()
+
     private fun withMoves(c: Context, jobs: List<Job>): List<Job> {
         val moves = Store(c).moves()
         return jobs.map { it.moved(moves[it.id]) }
@@ -189,7 +206,7 @@ object Repo {
 
     /** Last result, so the app opens instantly. */
     suspend fun cached(c: Context): List<Job> = withContext(Dispatchers.IO) {
-        runCatching { withMoves(c, Job.list(judged(c).readText())) }.getOrDefault(emptyList())
+        runCatching { withMoves(c, saved(c)) }.getOrDefault(emptyList())
     }
 
     suspend fun judge(c: Context): List<Job> = withContext(Dispatchers.IO) {
@@ -201,12 +218,12 @@ object Repo {
             // Checking every job again is the costly part, so it runs only when something it depends on changed.
             val key = "${posts(c).lastModified()}|${LocalDate.now()}|${profile.hashCode()}|" +
                 c.packageManager.getPackageInfo(c.packageName, 0).lastUpdateTime
-            val json = if (key == store.judgedKey && judged(c).exists()) judged(c).readText()
-            else judgeAll(posts(c), JSONObject(profile)).toString().also {
-                judged(c).writeText(it)
+            if (key != store.judgedKey || !judged(c).exists()) {
+                judged(c).writeText(judgeAll(posts(c), JSONObject(profile)).toString())
                 store.judgedKey = key
+                read = null
             }
-            withMoves(c, Job.list(json))
+            withMoves(c, saved(c))
         }
     }
 

@@ -27,6 +27,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (jobs.isNotEmpty()) loading = false
             rejudge()
             loading = false
+            Repo.tidy()
             if (store.described && System.currentTimeMillis() - store.lastRefresh > 3 * 60 * 60 * 1000L) refresh()
         }
     }
@@ -53,6 +54,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 .onFailure { message = "No internet or the site is down. Showing saved jobs." }
             refreshing = false
+            Repo.tidy()
         }
     }
 

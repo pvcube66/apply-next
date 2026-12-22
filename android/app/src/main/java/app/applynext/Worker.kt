@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 
 class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
-        check()
+        check().also { Repo.tidy() }
     } catch (e: Exception) {
         if (runAttemptCount < 3) Result.retry() else Result.failure()
     }

@@ -37,8 +37,16 @@ val LocalShared = compositionLocalOf<Shared?> { null }
 fun Modifier.travels(key: String): Modifier {
     val shared = LocalShared.current ?: return this
     return with(shared.scope) {
-        this@travels.sharedBounds(rememberSharedContentState(key), shared.screen, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds)
+        // The photo itself moves; nothing is cross-faded.
+        this@travels.sharedElement(rememberSharedContentState(key), shared.screen)
     }
+}
+
+/** Keeps a button or title on top of a photo that is still moving. */
+@Composable
+fun Modifier.aboveTravel(): Modifier {
+    val shared = LocalShared.current ?: return this
+    return with(shared.scope) { this@aboveTravel.renderInSharedTransitionScopeOverlay(zIndexInOverlay = 1f) }
 }
 
 /** Grey cards with a passing shine, shown while the first list is being read. */

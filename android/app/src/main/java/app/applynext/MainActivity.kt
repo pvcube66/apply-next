@@ -2,8 +2,6 @@ package app.applynext
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import app.applynext.ui.LocalShared
 import app.applynext.ui.Shared
 import android.Manifest
@@ -21,8 +19,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -61,6 +57,11 @@ class MainActivity : ComponentActivity() {
         vm.reload() // the background check may have found it after this screen was loaded
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) Photos.clear()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
@@ -83,7 +84,6 @@ private fun App(vm: AppViewModel, asked: String?, onAsked: () -> Unit) {
     val context = LocalContext.current
     var onboarded by rememberSaveable { mutableStateOf(vm.store.onboarded) }
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    LaunchedEffect(Unit) { Photos.preload(context.applicationContext) }
     LaunchedEffect(vm.message) {
         vm.message?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show(); vm.message = null }
     }
@@ -93,8 +93,8 @@ private fun App(vm: AppViewModel, asked: String?, onAsked: () -> Unit) {
     AnimatedContent(
         targetState = if (!onboarded) 0 else if (!described) 1 else 2,
         transitionSpec = {
-            (slideInHorizontally(tween(420)) { it } + fadeIn(tween(420))) togetherWith
-                (slideOutHorizontally(tween(420)) { -it / 3 } + fadeOut(tween(250)))
+            // Sliding without fading: a fade needs a second screen-sized buffer in memory.
+            slideInHorizontally(tween(380)) { it } togetherWith slideOutHorizontally(tween(380)) { -it }
         },
         label = "stage",
     ) { stage ->
@@ -134,8 +134,9 @@ private fun Main(vm: AppViewModel, asked: String?, onAsked: () -> Unit) {
         AnimatedContent(
             targetState = openId,
             transitionSpec = {
-                if (targetState != null) (slideInVertically(tween(380)) { it / 8 } + fadeIn(tween(300))) togetherWith fadeOut(tween(250))
-                else fadeIn(tween(300)) togetherWith (slideOutVertically(tween(320)) { it / 8 } + fadeOut(tween(250)))
+                if (targetState != null) slideInHorizontally(tween(340)) { it } togetherWith slideOutHorizontally(tween(340)) { -it / 4 }
+                else (slideInHorizontally(tween(300)) { -it / 4 } togetherWith slideOutHorizontally(tween(300)) { it })
+                    .apply { targetContentZIndex = -1f } // the job page leaves on top
             },
             label = "screen",
         ) { id ->
@@ -144,13 +145,12 @@ private fun Main(vm: AppViewModel, asked: String?, onAsked: () -> Unit) {
             if (job != null) {
                 keep.SaveableStateProvider("job-${job.id}") { DetailScreen(vm, job) { openId = null } }
             } else keep.SaveableStateProvider("tabs") {
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().background(Bg)) {
                     AnimatedContent(
                         targetState = tab,
                         transitionSpec = {
                             val way = if (targetState > initialState) 1 else -1
-                            (slideInHorizontally(tween(320)) { way * it / 5 } + fadeIn(tween(260, delayMillis = 60))) togetherWith
-                                (slideOutHorizontally(tween(320)) { -way * it / 5 } + fadeOut(tween(120)))
+                            slideInHorizontally(tween(300)) { way * it } togetherWith slideOutHorizontally(tween(300)) { -way * it }
                         },
                         label = "tabs",
                     ) { shown ->

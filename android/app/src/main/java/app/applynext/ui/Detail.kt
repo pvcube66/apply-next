@@ -7,8 +7,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -30,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +49,11 @@ import kotlin.math.roundToInt
 private fun Appear(step: Int, content: @Composable () -> Unit) {
     val a = remember { Animatable(0f) }
     LaunchedEffect(Unit) { a.animateTo(1f, tween(360, delayMillis = 60 * step)) }
-    Box(Modifier.graphicsLayer { alpha = a.value; translationY = (1 - a.value) * 40 }) { content() }
+    Box(Modifier.graphicsLayer {
+        alpha = a.value
+        translationY = (1 - a.value) * 40
+        compositingStrategy = CompositingStrategy.ModulateAlpha // fades without a buffer of its own
+    }) { content() }
 }
 
 @Composable
@@ -86,10 +89,9 @@ fun DetailScreen(vm: AppViewModel, job: Job, onBack: () -> Unit) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).imePadding()) {
             // Clipped here, so the slower-moving photo never shows behind the cards below it.
             val from = LocalShared.current?.opened.orEmpty()
-            Box(Modifier.fillMaxWidth().height(340.dp).travels(from.ifEmpty { "none" })
-                .clip(RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp))) {
-                Photo(job.photo, Modifier.fillMaxSize().graphicsLayer { translationY = scroll.value * .4f })
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Box(Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp))) {
+                Photo(job.photo, Modifier.fillMaxSize().travels(from.ifEmpty { "none" }).graphicsLayer { translationY = scroll.value * .4f })
+                Row(Modifier.aboveTravel().fillMaxWidth().statusBarsPadding().padding(16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     CircleButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", background = Color.White, onClick = onBack)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (job.lastDate != null && !job.closed) CircleButton(Icons.Outlined.Event, "Add last date to calendar",
@@ -97,7 +99,7 @@ fun DetailScreen(vm: AppViewModel, job: Job, onBack: () -> Unit) {
                         CircleButton(Icons.Outlined.Share, "Share", background = Color.White) { context.share(job) }
                     }
                 }
-                Column(Modifier.align(Alignment.BottomStart).padding(22.dp)) {
+                Column(Modifier.align(Alignment.BottomStart).aboveTravel().padding(22.dp)) {
                     if (job.org.isNotEmpty()) Text(job.org, color = Color.White.copy(alpha = .85f), fontSize = 13.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                     Text(job.name, color = Color.White, fontSize = 30.sp, lineHeight = 35.sp, fontWeight = FontWeight.W600,
@@ -134,8 +136,7 @@ fun DetailScreen(vm: AppViewModel, job: Job, onBack: () -> Unit) {
                 }
                 AnimatedContent(page, transitionSpec = {
                     val way = if (targetState > initialState) 1 else -1
-                    (slideInHorizontally(tween(280)) { way * it / 6 } + fadeIn(tween(220))) togetherWith
-                        (slideOutHorizontally(tween(280)) { -way * it / 6 } + fadeOut(tween(120)))
+                    slideInHorizontally(tween(280)) { way * it } togetherWith slideOutHorizontally(tween(280)) { -way * it }
                 }, label = "page") { p ->
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         when (p) {

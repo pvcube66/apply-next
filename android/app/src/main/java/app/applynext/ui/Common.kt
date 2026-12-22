@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.compose.runtime.LaunchedEffect
@@ -45,7 +46,10 @@ import java.util.Locale
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Photos are decoded once, off the main thread, so scrolling never stutters. */
+/**
+ * Photos are decoded off the main thread when first shown, so only what is on screen takes memory.
+ * List rows get a small copy; only a few full-size ones are kept.
+ */
 object Photos {
     private val ids = mapOf(
         "bank" to R.drawable.p_bank, "defence" to R.drawable.p_defence, "police" to R.drawable.p_police,
@@ -53,25 +57,49 @@ object Photos {
         "rail" to R.drawable.p_rail, "it" to R.drawable.p_it, "office" to R.drawable.p_office,
         "hero" to R.drawable.p_hero,
     )
-    val loaded = mutableStateMapOf<String, ImageBitmap>()
+    private const val KEEP_FULL = 3
+    private val loaded = mutableStateMapOf<String, ImageBitmap>()
+    private val full = ArrayDeque<String>()
 
-    suspend fun preload(context: Context) = withContext(Dispatchers.IO) {
-        ids.forEach { (name, id) ->
-            if (name !in loaded) {
-                val bitmap = BitmapFactory.decodeResource(context.resources, id).asImageBitmap()
-                bitmap.prepareToDraw()
-                loaded[name] = bitmap
+    /** The photo if it is ready. A small copy stands in while the full one is read. */
+    fun get(name: String, small: Boolean): ImageBitmap? = loaded[key(name, small)] ?: loaded[key(name, true)]
+
+    private fun key(name: String, small: Boolean) = (if (name in ids) name else "office") + if (small) "-small" else ""
+
+    suspend fun load(context: Context, name: String, small: Boolean) {
+        val key = key(name, small)
+        if (key in loaded) return
+        val bitmap = withContext(Dispatchers.IO) {
+            val how = BitmapFactory.Options().apply {
+                // Half the width and height, two bytes a pixel: an eighth of the memory.
+                if (small) { inSampleSize = 2; inPreferredConfig = android.graphics.Bitmap.Config.RGB_565 }
             }
+            BitmapFactory.decodeResource(context.resources, ids.getValue(key.removeSuffix("-small")), how)
+                .asImageBitmap().also { it.prepareToDraw() }
         }
+        loaded[key] = bitmap
+        if (!small) {
+            full.remove(key)
+            full.addLast(key)
+            while (full.size > KEEP_FULL) loaded.remove(full.removeFirst())
+        }
+    }
+
+    /** Called when the app leaves the screen. */
+    fun clear() {
+        loaded.clear()
+        full.clear()
     }
 }
 
 @Composable
-fun Photo(name: String, modifier: Modifier = Modifier, shade: Boolean = true) {
+fun Photo(name: String, modifier: Modifier = Modifier, shade: Boolean = true, small: Boolean = false) {
+    val context = LocalContext.current.applicationContext
+    val bitmap = Photos.get(name, small)
+    // Runs again if the photo was dropped while the app was away.
+    LaunchedEffect(name, small, bitmap == null) { Photos.load(context, name, small) }
     Box(modifier.background(Color(0xFF7D918E))) {
-        (Photos.loaded[name] ?: Photos.loaded["office"])?.let {
-            Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        }
+        bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         if (shade) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
             0f to Color.Black.copy(alpha = .38f), .4f to Color.Black.copy(alpha = .08f), 1f to Color.Black.copy(alpha = .72f))))
     }
