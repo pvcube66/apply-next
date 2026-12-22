@@ -109,11 +109,11 @@ internal fun dropOptional(text: String) = text.splitBy("(?<=[.;])\\s+(?=[A-Z])|\
 
 /** Smallest number of years of experience asked for, or 0. */
 internal fun yearsNeeded(text: String): Double {
-    val t = rx("\\b(" + NUM.joinToString("|") + ")\\b", "i").replace(text) { NUM.indexOf(it.groupValues[1].lowercase()).toString() }
+    val t = rx("\\b(" + NUM.joinToString("|") + ")\\b", "i").swap(text) { NUM.indexOf(it.groupValues[1].lowercase()).toString() }
         .sub("\\(0?\\d+\\)", "")
     if (t.has("no (prior |previous )?experience|experience (is )?not (required|necessary)|freshers? (can|are|may)")) return 0.0
     val found = mutableListOf<Double>()
-    for (m in rx("(\\d{1,2})\\s*\\+?\\s*(?:(?:-|–|to|or)\\s*\\d{1,2}\\s*\\+?\\s*)?(years?|months?)\\b", "i").findAll(t)) {
+    for (m in rx("(\\d{1,2})\\s*\\+?\\s*(?:(?:-|–|to|or)\\s*\\d{1,2}\\s*\\+?\\s*)?(years?|months?)\\b", "i").hits(t)) {
         val before = t.substring(maxOf(0, m.range.first - 70), m.range.first)
         val after = t.substring(m.range.last + 1, minOf(t.length, m.range.last + 91))
         val near = after.splitBy("[.;\\n]").first()
@@ -159,7 +159,7 @@ internal fun checkAge(text: String, profile: JSONObject, lastDate: LocalDate?, m
     }
 
     val clean = text.sub("relax[^.\\n]*|[^.\\n]*relaxable[^.\\n]*", " ", "i")
-    var ranges = rx("\\b(\\d\\d)\\s*(?:years?)?\\s*(?:-|–|to)\\s*(\\d\\d)\\b(?!\\.)").findAll(clean)
+    var ranges = rx("\\b(\\d\\d)\\s*(?:years?)?\\s*(?:-|–|to)\\s*(\\d\\d)\\b(?!\\.)").hits(clean)
         .map { it.groupValues[1].toInt() to it.groupValues[2].toInt() }
         .filter { (a, b) -> a >= 14 && a < b && b <= 70 }.toList()
     // "27 to 40 years (post-wise)" lists the maximum age of different posts, not a minimum of 27
@@ -169,7 +169,7 @@ internal fun checkAge(text: String, profile: JSONObject, lastDate: LocalDate?, m
     }
     if (ranges.isNotEmpty() && ranges.all { it.first >= 27 } && !clean.has("minimum"))
         return "check" to "Age range is unclear; check the minimum age for your post"
-    fun numbers(p: String) = rx(p, "i").findAll(clean).map { it.groupValues[1].toInt() }.toList()
+    fun numbers(p: String) = rx(p, "i").hits(clean).map { it.groupValues[1].toInt() }.toList()
     val mins = numbers("(?:minimum|not less than|attained(?: the age of)?|at least)[^\\d.\\n]{0,25}(\\d\\d)\\b(?! ?%)(?= ?years)")
     var maxs = numbers("(?:max(?:imum)?|not exceed\\w*|not more than|below|up ?to|upper age|within|under)[^\\d.\\n]{0,45}(\\d\\d)\\b(?= ?years)")
     if (ranges.isEmpty()) {

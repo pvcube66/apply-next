@@ -2,6 +2,7 @@ package app.applynext.core
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.regex.Matcher
 import java.util.regex.Pattern
 
 /** Android's regex engine already understands every alphabet and rejects the flag a desktop JVM needs for it. */
@@ -19,9 +20,39 @@ fun rx(pattern: String, flags: String = ""): Regex = cache.getOrPut("$flags/$pat
     Pattern.compile(exact, f).toRegex()
 }
 
+// Kotlin's own findAll and replace make a new matcher for every match, and on Android each one copies the
+// whole text. On a long page that added up to hundreds of MB, so these two use a single matcher.
+
+private class Hit(m: Matcher) : MatchResult {
+    override val range = m.start() until m.end()
+    override val value: String = m.group()
+    override val groupValues = List(m.groupCount() + 1) { m.group(it) ?: "" }
+    override val groups: MatchGroupCollection get() = throw UnsupportedOperationException()
+    override fun next(): MatchResult? = throw UnsupportedOperationException()
+}
+
+/** Every match, in order. */
+fun Regex.hits(input: String): List<MatchResult> {
+    val m = toPattern().matcher(input)
+    return buildList { while (m.find()) add(Hit(m)) }
+}
+
+/** The text with every match replaced. */
+fun Regex.swap(input: String, with: (MatchResult) -> String): String {
+    val m = toPattern().matcher(input)
+    if (!m.find()) return input
+    val out = StringBuilder(input.length)
+    var done = 0
+    do {
+        out.append(input, done, m.start()).append(with(Hit(m)))
+        done = m.end()
+    } while (m.find())
+    return out.append(input, done, input.length).toString()
+}
+
 fun String.has(pattern: String, flags: String = "i") = rx(pattern, flags).containsMatchIn(this)
 fun String.find(pattern: String, flags: String = "i") = rx(pattern, flags).find(this)
-fun String.sub(pattern: String, with: String, flags: String = "") = rx(pattern, flags).replace(this) { with }
+fun String.sub(pattern: String, with: String, flags: String = "") = rx(pattern, flags).swap(this) { with }
 fun String.splitBy(pattern: String) = rx(pattern).split(this)
 
 private fun blank(c: Char) = Character.isWhitespace(c) || Character.isSpaceChar(c)
@@ -37,7 +68,7 @@ private val ENTITIES = mapOf(
     "middot" to "·", "times" to "×", "rarr" to "→", "rsaquo" to "›", "lsaquo" to "‹", "deg" to "°", "frac12" to "½",
 )
 
-fun unescape(s: String): String = if ('&' !in s) s else rx("&(#[xX]?[0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);").replace(s) { m ->
+fun unescape(s: String): String = if ('&' !in s) s else rx("&(#[xX]?[0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);").swap(s) { m ->
     val e = m.groupValues[1]
     if (e[0] != '#') ENTITIES[e] ?: m.value
     else {

@@ -12,8 +12,8 @@ fun stripTags(s: String) = unescape(s.sub("<[^>]+>", " ")).sub("\\s+", " ").stri
 /** HTML to readable lines. Headings start with "## ", table rows with "| ". */
 fun toLines(content: String): List<String> {
     var c = content.sub("<(script|style)\\b.*?</\\1>|<!--.*?-->", "", "is").sub("\\s+", " ")
-    c = rx("<tr\\b[^>]*>(.*?)</tr>", "is").replace(c) { m ->
-        val cells = rx("<t[dh]\\b[^>]*>(.*?)</t[dh]>", "is").findAll(m.groupValues[1]).map { stripTags(it.groupValues[1]) }.toList()
+    c = rx("<tr\\b[^>]*>(.*?)</tr>", "is").swap(c) { m ->
+        val cells = rx("<t[dh]\\b[^>]*>(.*?)</t[dh]>", "is").hits(m.groupValues[1]).map { stripTags(it.groupValues[1]) }.toList()
         if (cells.any { it.isNotEmpty() }) "\n| " + cells.joinToString(" | ") + "\n" else "\n"
     }
     c = c.sub("</?table\\b[^>]*>", "\n@@table\n", "i")
@@ -25,11 +25,11 @@ fun toLines(content: String): List<String> {
 /** All dates in a string, in order of appearance. */
 fun findDates(s: String): List<LocalDate> {
     val found = mutableListOf<IntArray>()
-    rx("\\b(\\d{1,2})[-./](\\d{1,2})[-./](20\\d\\d)\\b").findAll(s).forEach {
+    rx("\\b(\\d{1,2})[-./](\\d{1,2})[-./](20\\d\\d)\\b").hits(s).forEach {
         val (d, m, y) = it.destructured
         found += intArrayOf(it.range.first, y.toInt(), m.toInt(), d.toInt())
     }
-    rx("\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+([A-Za-z]{3})[a-z]*\\.?,?\\s+(20\\d\\d)\\b").findAll(s).forEach {
+    rx("\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+([A-Za-z]{3})[a-z]*\\.?,?\\s+(20\\d\\d)\\b").hits(s).forEach {
         val (d, name, y) = it.destructured
         MONTHS[name.lowercase()]?.let { m -> found += intArrayOf(it.range.first, y.toInt(), m, d.toInt()) }
     }
@@ -165,7 +165,7 @@ fun parsePost(entry: JSONObject): JSONObject? {
     ).lastOrNull()
 
     val byUrl = LinkedHashMap<String, String>()
-    rx("<a\\b[^>]*href=[\"']([^\"']+)[\"'][^>]*>(.*?)</a>", "is").findAll(content).forEach {
+    rx("<a\\b[^>]*href=[\"']([^\"']+)[\"'][^>]*>(.*?)</a>", "is").hits(content).forEach {
         val href = it.groupValues[1]
         val text = stripTags(it.groupValues[2])
         if (text.isNotEmpty() && href.startsWith("http") && !href.has("indgovtjobs|whatsapp|t\\.me/|telegram", ""))

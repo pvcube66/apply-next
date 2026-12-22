@@ -100,11 +100,11 @@ object SecondSource {
     /** The job rows of one list page, read by column name. */
     fun rows(page: String): List<JSONObject> {
         val out = mutableListOf<JSONObject>()
-        for (table in rx("<table\\b.*?</table>", "is").findAll(page).map { it.value }) {
-            val heads = rx("<th[^>]*>(.*?)</th>", "s").findAll(table).map { text(it.groupValues[1]).lowercase() }.toList()
+        for (table in rx("<table\\b.*?</table>", "is").hits(page).map { it.value }) {
+            val heads = rx("<th[^>]*>(.*?)</th>", "s").hits(table).map { text(it.groupValues[1]).lowercase() }.toList()
             if ("last date" !in heads) continue
-            for (row in rx("<tr[^>]*>(.*?)</tr>", "s").findAll(table).map { it.groupValues[1] }) {
-                val cells = rx("<td[^>]*>(.*?)</td>", "s").findAll(row).map { it.groupValues[1] }.toList()
+            for (row in rx("<tr[^>]*>(.*?)</tr>", "s").hits(table).map { it.groupValues[1] }) {
+                val cells = rx("<td[^>]*>(.*?)</td>", "s").hits(row).map { it.groupValues[1] }.toList()
                 val link = row.find("href=\"(${SITE}articles/[^\"]+?-(\\d+))\"", "")
                 if (cells.size < heads.size || link == null) continue
                 val value = heads.zip(cells.map(::text)).toMap()
@@ -147,11 +147,11 @@ object SecondSource {
         var body = page.substring(page.indexOf('>', start) + 1, if (end > 0) end else page.length)
         body = body.sub("<(script|style)\\b.*?</\\1>", "", "is")
         // "Official Notification | Click here": the link gets the label
-        body = rx("<tr[^>]*>.*?</tr>", "s").replace(body) { tr ->
+        body = rx("<tr[^>]*>.*?</tr>", "s").swap(body) { tr ->
             val first = tr.value.find("<t[dh][^>]*>(.*?)</t[dh]>", "s")
             if (first == null || "<a " in first.groupValues[1]) tr.value
             else rx("(<a\\b[^>]*>)\\s*(?:<[^>]+>)*\\s*(click here|download|view|apply here)[^<]*", "i")
-                .replace(tr.value) { it.groupValues[1] + text(first.groupValues[1]) }
+                .swap(tr.value) { it.groupValues[1] + text(first.groupValues[1]) }
         }
         body = body.sub("<a\\b[^>]*href=\"[^\"]*(freejobalert\\.com|whatsapp|instagram|t\\.me/|telegram|google\\.com)[^\"]*\"[^>]*>.*?</a>", "", "is")
         fun wrap(s: String) = JSONObject().put("\$t", s)
@@ -207,7 +207,7 @@ object SecondSource {
         "various out new grade officer assistant").split(" ").toSet()
 
     private fun words(post: JSONObject) =
-        rx("[a-z]{2,}").findAll(post.text("title").lowercase()).map { it.value }.filter { it !in GENERIC }.toSet()
+        rx("[a-z]{2,}").hits(post.text("title").lowercase()).map { it.value }.filter { it !in GENERIC }.toSet()
 
     private fun count(post: JSONObject) = post.text("vacancies").find("\\d[\\d,]*", "")?.value?.replace(",", "")?.toLongOrNull()
 
