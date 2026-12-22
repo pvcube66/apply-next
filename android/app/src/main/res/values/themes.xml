@@ -6,7 +6,7 @@
     <style name="Theme.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/bg</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_fg</item>
-        <item name="windowSplashScreenIconBackgroundColor">#0F4F47</item>
+        <item name="windowSplashScreenIconBackgroundColor">#E9643F</item>
         <item name="postSplashScreenTheme">@style/Theme.App</item>
     </style>
     <color name="bg">#E8EDEC</color>
