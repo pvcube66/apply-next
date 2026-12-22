@@ -36,7 +36,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
-import app.applynext.Board
 import app.applynext.Job
 import app.applynext.R
 import kotlinx.coroutines.Dispatchers
@@ -61,32 +60,22 @@ object Photos {
     private const val KEEP_FULL = 3
     private val loaded = mutableStateMapOf<String, ImageBitmap>()
     private val full = ArrayDeque<String>()
-    /** Board pictures that could not be fetched; the built-in photo stands in until the next try. */
-    val failed = mutableStateMapOf<String, Boolean>()
 
     /** The photo if it is ready. A small copy stands in while the full one is read. */
     fun get(name: String, small: Boolean): ImageBitmap? = loaded[key(name, small)] ?: loaded[key(name, true)]
 
-    private fun key(name: String, small: Boolean) =
-        (if (name in ids || name.startsWith("http")) name else "office") + if (small) "-small" else ""
+    private fun key(name: String, small: Boolean) = (if (name in ids) name else "office") + if (small) "-small" else ""
 
     suspend fun load(context: Context, name: String, small: Boolean) {
         val key = key(name, small)
         if (key in loaded) return
-        val source = key.removeSuffix("-small")
-        val file = if (source.startsWith("http")) Board.file(context, source) ?: run { failed[source] = true; return } else null
         val bitmap = withContext(Dispatchers.IO) {
             val how = BitmapFactory.Options().apply {
                 // Half the width and height, two bytes a pixel: an eighth of the memory.
                 if (small) { inSampleSize = 2; inPreferredConfig = android.graphics.Bitmap.Config.RGB_565 }
             }
-            (if (file != null) BitmapFactory.decodeFile(file.path, how)
-            else BitmapFactory.decodeResource(context.resources, ids.getValue(source), how))?.asImageBitmap()?.also { it.prepareToDraw() }
-        }
-        if (bitmap == null) { // a broken download
-            file?.delete()
-            failed[source] = true
-            return
+            BitmapFactory.decodeResource(context.resources, ids.getValue(key.removeSuffix("-small")), how)
+                .asImageBitmap().also { it.prepareToDraw() }
         }
         loaded[key] = bitmap
         if (!small) {
@@ -100,24 +89,19 @@ object Photos {
     fun clear() {
         loaded.clear()
         full.clear()
-        failed.clear()
     }
 }
 
 @Composable
-fun Photo(topic: String, modifier: Modifier = Modifier, shade: Boolean = true, small: Boolean = false, pick: String? = null) {
+fun Photo(name: String, modifier: Modifier = Modifier, shade: Boolean = true, small: Boolean = false) {
     val context = LocalContext.current.applicationContext
-    // A job shows its picture from the user's board, if there is one.
-    val name = pick?.let { Board.pictureFor(it) }?.takeIf { it !in Photos.failed } ?: topic
     val bitmap = Photos.get(name, small)
     // Runs again if the photo was dropped while the app was away.
     LaunchedEffect(name, small, bitmap == null) { Photos.load(context, name, small) }
     Box(modifier.background(Color(0xFF7D918E))) {
         bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-        // Pinned pictures can be very bright, so they are darkened more to keep the white text readable.
-        val extra = if (name.startsWith("http")) .2f else 0f
         if (shade) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-            0f to Color.Black.copy(alpha = .38f + extra), .4f to Color.Black.copy(alpha = .08f + extra), 1f to Color.Black.copy(alpha = .72f + extra))))
+            0f to Color.Black.copy(alpha = .38f), .4f to Color.Black.copy(alpha = .08f), 1f to Color.Black.copy(alpha = .72f))))
     }
 }
 
