@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import app.applynext.core.Person
+import app.applynext.core.variants
 import app.applynext.ui.*
 
 class MainActivity : ComponentActivity() {
@@ -63,7 +64,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) asked = intent.getStringExtra(Alerts.JOB)
         setContent {
             AppTheme {
-                CompositionLocalProvider(LocalField provides if (Person(vm.profile).csit) "IT" else "Your field") {
+                CompositionLocalProvider(LocalField provides if (variants(vm.profile).any { Person(it).csit }) "IT" else "Your field") {
                     App(vm, asked) { asked = null }
                 }
             }

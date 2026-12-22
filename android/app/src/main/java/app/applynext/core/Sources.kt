@@ -308,10 +308,12 @@ fun judgeAll(path: File, profile: JSONObject): JSONArray {
     val saved = JSONArray(path.readText()).objects()
     val main = saved.filter { !it.getString("id").startsWith("fja-") }
     val posts = main + SecondSource.withoutRepeats(main, saved.filter { it.getString("id").startsWith("fja-") })
+    val mine = variants(profile)
+    val computers = mine.any { Person(it).csit }
     val out = JSONArray()
     for (post in posts) {
         if (expired(post, today)) continue
-        runCatching { judgePost(post, profile, today).let { out.put(it.put("photo", photo(it, Person(profile).csit))) } }
+        runCatching { judgeFor(post, mine, today).let { out.put(it.put("photo", photo(it, computers))) } }
             .onFailure { println("could not judge: ${post.text("title")} $it") }
     }
     return out

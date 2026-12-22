@@ -39,6 +39,7 @@ import app.applynext.Job
 import app.applynext.Mark
 import app.applynext.Role
 import app.applynext.core.sourceLine
+import app.applynext.core.variants
 import kotlin.math.roundToInt
 
 /** Fades and slides a block in, a little later for each step. */
@@ -202,7 +203,9 @@ private fun RoleItem(vm: AppViewModel, job: Job, role: Role) {
     // Worked out only for a role that is opened.
     val sources = remember(role, open, vm.profile) {
         if (!open) emptyMap() else reasons.associateWith {
-            runCatching { sourceLine(it, role.name, role.requirement, job.age, job.lastDate, vm.profile) }.getOrNull()
+            runCatching {
+                variants(vm.profile).firstNotNullOfOrNull { me -> sourceLine(it, role.name, role.requirement, job.age, job.lastDate, me) }
+            }.getOrNull()
         }
     }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Bg).press { open = !open }.padding(14.dp),

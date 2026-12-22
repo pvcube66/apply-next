@@ -424,7 +424,7 @@ fun judgePost(post: JSONObject, profile: JSONObject, today: LocalDate = LocalDat
     val mayRelax = !outside
     val grad = LocalDate.parse(profile.getString("degree_completed"))
 
-    val verdicts = roles.map { (name, text) ->
+    val verdicts = roles.mapIndexed { n, (name, text) ->
         val no = blockers.toMutableList()
         val check = warns.toMutableList()
         val good = mutableListOf<String>()
@@ -503,7 +503,7 @@ fun judgePost(post: JSONObject, profile: JSONObject, today: LocalDate = LocalDat
         val status = if (no.isNotEmpty()) "no" else if (check.isNotEmpty()) "check" else "yes"
         Verdict(
             name,
-            JSONObject().put("role", name).put("requirement", text.first_(1200)).put("kind", kind)
+            JSONObject().put("n", n).put("role", name).put("requirement", text.first_(1200)).put("kind", kind)
                 .put("status", status).put("contract", temporary)
                 .put("reasons", JSONArray((no.ifEmpty { check }).distinct())).put("good", JSONArray(good)),
             status, kind, temporary,

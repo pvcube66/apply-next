@@ -19,6 +19,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.applynext.AppViewModel
 import app.applynext.core.*
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
@@ -32,12 +37,34 @@ private fun <T> Choice(label: String, options: List<Pair<String, T>>, selected: 
     Text(label, color = Dim, fontSize = 13.sp)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (text, value) ->
-            val on = value == selected
-            Box(Modifier.press { onPick(value) }.clip(CircleShape).background(if (on) Ink else Bg)
-                .padding(horizontal = 16.dp, vertical = 9.dp)) {
-                Text(text, color = if (on) Color.White else Ink, fontSize = 13.sp)
+            Pill(text, value == selected) { onPick(value) }
+        }
+    }
+}
+
+/** Like [Choice], but any number can be on. One always stays on. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Choices(label: String, options: List<String>, selected: List<String>, onPick: (List<String>) -> Unit) {
+    Text(label, color = Dim, fontSize = 13.sp)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { value ->
+            val on = value in selected
+            Pill(value, on, tick = true) {
+                if (!on) onPick(selected + value) else if (selected.size > 1) onPick(selected - value)
             }
         }
+    }
+}
+
+@Composable
+private fun Pill(text: String, on: Boolean, tick: Boolean = false, onClick: () -> Unit) {
+    val bg by animateColorAsState(if (on) Ink else Bg, label = "pill")
+    val fg by animateColorAsState(if (on) Color.White else Ink, label = "pill-text")
+    Row(Modifier.press(onClick).clip(CircleShape).background(bg).animateContentSize().padding(horizontal = 16.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (tick && on) Icon(Icons.Outlined.Check, null, tint = fg, modifier = Modifier.padding(end = 5.dp).size(14.dp))
+        Text(text, color = fg, fontSize = 13.sp)
     }
 }
 
@@ -86,12 +113,27 @@ fun ProfileForm(vm: AppViewModel) {
         shape = RoundedCornerShape(16.dp))
     DateField("Date of birth", p.optString("dob"), 1960..year - 14, year - 22) { set("dob", it) }
     Choice("Highest qualification", LEVELS.map { it to it }, level) { set("level", it) }
-    if (level == "Graduate" || level == "Postgraduate")
-        Choice("Degree", COURSES.map { it to it }, me.course) { set("course", it) }
-    if (level.isNotEmpty() && needsBranch(level, me.course))
-        Choice("Branch or main subject", BRANCHES.map { it to it }, p.optString("branch").ifEmpty { if (me.tech) CSIT else "Other" }) {
-            set("branch", it)
+    val degreeLevel = level == "Graduate" || level == "Postgraduate"
+    val courses = coursesOf(p)
+    if (degreeLevel) Choices("Degree (pick every one you have)", COURSES, courses) { picked ->
+        // The older single fields follow the first pick. Branches are pinned to their degree before that can change.
+        val branches = JSONObject(p.optJSONObject("branches")?.toString() ?: "{}")
+        courses.forEach { c -> branchesOf(p, c).takeIf { it.isNotEmpty() }?.let { branches.put(c, JSONArray(it)) } }
+        vm.updateProfile {
+            it.put("courses", JSONArray(picked)).put("course", picked.first()).put("branches", branches)
+                .put("branch", branches.optJSONArray(picked.first())?.optString(0) ?: "")
         }
+    }
+    if (level.isNotEmpty()) courses.filter { needsBranch(level, it) }.forEach { course ->
+        val picked = branchesOf(p, course).ifEmpty { listOf(if (course == "B.E./B.Tech") CSIT else "Other") }
+        Choices(if (degreeLevel) "$course: branch or main subject" else "Branch or trade (pick every one you have)", BRANCHES, picked) { next ->
+            val branches = JSONObject(p.optJSONObject("branches")?.toString() ?: "{}").put(course, JSONArray(next))
+            vm.updateProfile {
+                it.put("branches", branches)
+                if (course == courses.first()) it.put("branch", next.first())
+            }
+        }
+    }
     DateField("Date you completed it", p.optString("degree_completed"), 1975..year + 1, year - 1) { set("degree_completed", it) }
 
     var states by remember { mutableStateOf(false) }
@@ -107,7 +149,7 @@ fun ProfileForm(vm: AppViewModel) {
     Choice("Gender", listOf("Male" to "male", "Female" to "female", "Not set" to null), p.optString("gender").takeIf { !p.isNull("gender") }) {
         set("gender", it)
     }
-    if (me.tech && level.isNotEmpty()) Choice("Do you have a GATE score?", listOf("Yes" to true, "No" to false, "Not set" to null), p.boolOrNull("gate_qualified")) {
+    if (degreeLevel && "B.E./B.Tech" in courses) Choice("Do you have a GATE score?", listOf("Yes" to true, "No" to false, "Not set" to null), p.boolOrNull("gate_qualified")) {
         set("gate_qualified", it)
     }
     OutlinedTextField(
