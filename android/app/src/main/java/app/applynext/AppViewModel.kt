@@ -22,6 +22,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var lastRefresh by mutableStateOf(store.lastRefresh); private set
 
     init {
+        viewModelScope.launch { Board.refresh(app) }
         viewModelScope.launch {
             jobs = Repo.cached(app)
             if (jobs.isNotEmpty()) loading = false

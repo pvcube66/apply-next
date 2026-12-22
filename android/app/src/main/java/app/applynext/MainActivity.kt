@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.light(Color.Transparent.toArgb(), Color.Transparent.toArgb())
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         RefreshWorker.schedule(this)
+        Board.start(this)
         if (savedInstanceState == null) asked = intent.getStringExtra(Alerts.JOB)
         setContent {
             AppTheme {

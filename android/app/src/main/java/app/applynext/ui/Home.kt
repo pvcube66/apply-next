@@ -251,7 +251,7 @@ private fun String.short(fallback: String) = Regex("₹\\s?[\\d,.]+( ?[Ll]akhs?)
 @Composable
 private fun BigCard(job: Job, modifier: Modifier, onClick: () -> Unit) {
     Box(modifier.width(290.dp).height(380.dp).press(onClick)) {
-        Photo(job.photo, Modifier.fillMaxSize().travels("card-${job.id}").clip(Notched(66.dp)))
+        Photo(job.photo, Modifier.fillMaxSize().travels("card-${job.id}").clip(Notched(66.dp)), pick = job.id)
         Box(Modifier.align(Alignment.TopEnd).size(58.dp).clip(CircleShape).background(Ink), Alignment.Center) {
             Icon(Icons.Outlined.ArrowOutward, "Open", tint = Color.White)
         }
@@ -287,7 +287,7 @@ fun JobRow(job: Job, mark: Mark?, modifier: Modifier = Modifier, key: String, on
         modifier.fillMaxWidth().press(onClick).clip(RoundedCornerShape(28.dp)).background(Color.White).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Photo(job.photo, Modifier.size(84.dp).travels(key).clip(RoundedCornerShape(20.dp)), shade = false, small = true)
+        Photo(job.photo, Modifier.size(84.dp).travels(key).clip(RoundedCornerShape(20.dp)), shade = false, small = true, pick = job.id)
         Column(Modifier.weight(1f).padding(start = 14.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(job.name, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.W600, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)

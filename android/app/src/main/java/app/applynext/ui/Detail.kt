@@ -90,7 +90,7 @@ fun DetailScreen(vm: AppViewModel, job: Job, onBack: () -> Unit) {
             // Clipped here, so the slower-moving photo never shows behind the cards below it.
             val from = LocalShared.current?.opened.orEmpty()
             Box(Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp))) {
-                Photo(job.photo, Modifier.fillMaxSize().travels(from.ifEmpty { "none" }).graphicsLayer { translationY = scroll.value * .4f })
+                Photo(job.photo, Modifier.fillMaxSize().travels(from.ifEmpty { "none" }).graphicsLayer { translationY = scroll.value * .4f }, pick = job.id)
                 Row(Modifier.aboveTravel().fillMaxWidth().statusBarsPadding().padding(16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     CircleButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", background = Color.White, onClick = onBack)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

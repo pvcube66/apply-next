@@ -38,7 +38,7 @@ fun Onboarding(name: String, onDone: () -> Unit) {
     LaunchedEffect(Unit) { rise.animateTo(1f, tween(900)) }
     LightStatusIcons()
     Box(Modifier.fillMaxSize()) {
-        Photo("hero", Modifier.fillMaxSize())
+        Photo("hero", Modifier.fillMaxSize(), pick = "welcome")
         DriftingPetals()
         Column(
             Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(28.dp)

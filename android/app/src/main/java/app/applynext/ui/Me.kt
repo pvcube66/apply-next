@@ -1,5 +1,7 @@
 package app.applynext.ui
 
+import kotlinx.coroutines.launch
+import app.applynext.Board
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -60,6 +62,7 @@ fun MeScreen(vm: AppViewModel) {
             Button({ vm.refresh() }, enabled = !vm.refreshing) { Text(if (vm.refreshing) "Checking…" else "Check now") }
         }
         AlertsCard(vm)
+        PicturesCard()
         Card("Good to know") {
             Text("Jobs come from indgovtjobs.in and freejobalert.com. The app reads blog posts, not official rules, so it can be wrong. " +
                 "Confirm every job in the official notification.", color = Dim, fontSize = 13.sp)
@@ -68,6 +71,31 @@ fun MeScreen(vm: AppViewModel) {
                 credits = if (credits == null) context.assets.open("credits.txt").bufferedReader().use { it.readText() } else null
             }) { Text("Photo credits", color = Ink) }
             credits?.let { Text(it, color = Dim, fontSize = 11.sp) }
+        }
+    }
+}
+
+/** Job pictures from the user's own Pinterest board. */
+@Composable
+private fun PicturesCard() {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var typed by remember { mutableStateOf(Board.link) }
+    var said by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    Card("Your pictures") {
+        Text("Save pictures you like to a public Pinterest board and paste its link here. Each job gets one. " +
+            "New pins show up within a day.", color = Dim, fontSize = 13.sp)
+        OutlinedTextField(typed, { typed = it }, label = { Text("Board link") }, singleLine = true,
+            shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
+        Button({
+            busy = true
+            scope.launch { said = Board.use(context, typed); busy = false }
+        }, enabled = !busy && typed.isNotBlank()) { Text(if (busy) "Reading the board…" else "Use this board") }
+        if (said.isNotEmpty()) Text(said, color = Dim, fontSize = 13.sp)
+        else if (Board.pictures.isNotEmpty()) Text("Using ${Board.pictures.size} pictures from your board.", color = Teal, fontSize = 13.sp)
+        if (Board.link.isNotEmpty()) TextButton({ Board.remove(context); typed = ""; said = "" }) {
+            Text("Go back to the built-in photos", color = Ink)
         }
     }
 }
