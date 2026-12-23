@@ -19,8 +19,8 @@ android {
         applicationId = providers.gradleProperty("applyNextAppId").getOrElse("app.applynext")
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "3.0"
+        versionCode = 6
+        versionName = "3.1"
     }
     androidResources { localeFilters += "en" }
     buildTypes {

@@ -120,6 +120,7 @@ fun HomeScreen(vm: AppViewModel, list: LazyListState, onOpen: (Job, String) -> U
                 }
             }
         }
+        item(key = "blocked") { BlockedNote(vm) }
         item(key = "search") {
             AnimatedVisibility(searching) {
                 TextField(
@@ -190,6 +191,33 @@ fun HomeScreen(vm: AppViewModel, list: LazyListState, onOpen: (Job, String) -> U
                 JobRow(job, vm.marks[job.id], Modifier.animateItem().padding(horizontal = 20.dp), "home-${job.id}") { onOpen(job, "home-${job.id}") }
             }
         }
+    }
+}
+
+/** Shown only when the phone keeps stopping the background check, with the switch that allows it. */
+@Composable
+private fun BlockedNote(vm: AppViewModel) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var resumed by remember { mutableStateOf(0) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { resumed++; onPauseOrDispose { } }
+    val blocked = remember(resumed) {
+        val free = context.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+        val checked = vm.store.lastCheck
+        // No check runs at night, so the morning is not counted as late.
+        !free && checked != 0L && LocalTime.now().hour >= 10 && System.currentTimeMillis() - checked > 3 * 60 * 60 * 1000L
+    }
+    if (blocked) Column(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+            .background(Color.White).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Your phone is stopping job alerts", fontSize = 16.sp, fontWeight = FontWeight.W600)
+        Text("It pauses this app to save battery, so new jobs can reach you late.", color = Dim, fontSize = 13.sp)
+        androidx.compose.material3.Button({
+            val own = android.net.Uri.parse("package:" + context.packageName)
+            runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, own)) }
+                .onFailure { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, own)) }
+        }) { Text("Allow background checks") }
     }
 }
 

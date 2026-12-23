@@ -88,7 +88,9 @@ Kotlin, Jetpack Compose, WorkManager. The job rules are plain Kotlin in
   This project is not connected to either, or to any government body.
 - It reads blog posts, not official rules, so it can be wrong in both directions.
   **Always confirm in the official notification**, and look through "Rejected" now and then.
-- It does not list every government job; district listings from the second site are left out.
+- It reads both sites in full, but neither lists every government job. District jobs and other states' own jobs from the
+  second site are left out; central institutes such as IITs, NITs and AIIMS are kept wherever they are.
+- The first full read opens over a thousand job pages (about 60 MB), so use Wi-Fi. After that only new jobs are read.
 - The rules have been tried most on engineering graduates. Other qualifications, especially 10th to diploma,
   are newer and more cautious. Please report wrong results.
 

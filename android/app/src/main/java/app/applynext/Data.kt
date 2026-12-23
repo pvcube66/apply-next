@@ -7,6 +7,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import app.applynext.core.extraFile
 import app.applynext.core.judgeAll
 import java.io.File
 import java.net.HttpURLConnection
@@ -28,15 +29,18 @@ data class Job(
 ) {
     fun daysLeft(today: LocalDate = LocalDate.now()): Long? = lastDate?.let { ChronoUnit.DAYS.between(today, it) }
     /** The blog headline without the "Recruitment 2026 - Apply Online for..." tail. */
-    val name: String = title.split(Regex("\\s+(Recruitment|Notification|Vacancy|Vacancies)\\b", RegexOption.IGNORE_CASE))[0]
-        .replace(Regex("\\s+20\\d\\d(-\\d\\d)?$"), "").trim().ifEmpty { title }
-    val posts: Int? = Regex("\\d[\\d,]*").find(vacancies)?.value?.replace(",", "")?.toIntOrNull()
+    val name: String = title.split(TAIL)[0].replace(YEAR, "").trim().ifEmpty { title }
+    val posts: Int? = NUMBER.find(vacancies)?.value?.replace(",", "")?.toIntOrNull()
     val closed get() = (daysLeft() ?: 0L) < 0
     val myRoles get() = roles.filter { it.status == appStatus }
     /** The user's own answer ("yes" or "no") wins over the rules; null goes back to theirs. */
     fun moved(to: String?) = copy(status = to ?: appStatus)
 
     companion object {
+        private val TAIL = Regex("\\s+(Recruitment|Notification|Vacancy|Vacancies)\\b", RegexOption.IGNORE_CASE)
+        private val YEAR = Regex("\\s+20\\d\\d(-\\d\\d)?$")
+        private val NUMBER = Regex("\\d[\\d,]*")
+
         private fun JSONArray?.strings() = if (this == null) emptyList() else List(length()) { getString(it) }
         private fun JSONObject.text(key: String) = if (isNull(key)) "" else optString(key)
 
@@ -209,22 +213,27 @@ object Repo {
         runCatching { withMoves(c, saved(c)) }.getOrDefault(emptyList())
     }
 
-    suspend fun judge(c: Context): List<Job> = withContext(Dispatchers.IO) {
-        lock.withLock {
-            seed(c)
-            val store = Store(c)
-            if (!store.described || !posts(c).exists()) return@withLock emptyList()
-            val profile = store.profile().toString()
-            // Checking every job again is the costly part, so it runs only when something it depends on changed.
-            val key = "${posts(c).lastModified()}|${LocalDate.now()}|${profile.hashCode()}|" +
-                c.packageManager.getPackageInfo(c.packageName, 0).lastUpdateTime
-            if (key != store.judgedKey || !judged(c).exists()) {
-                judged(c).writeText(judgeAll(posts(c), JSONObject(profile)).toString())
-                store.judgedKey = key
-                read = null
-            }
-            withMoves(c, saved(c))
+    suspend fun judge(c: Context): List<Job> = withContext(Dispatchers.IO) { lock.withLock { judgeNow(c) } }
+
+    /** Only while holding [lock]. */
+    private fun judgeNow(c: Context): List<Job> {
+        seed(c)
+        val store = Store(c)
+        if (!store.described || !posts(c).exists()) return emptyList()
+        val profile = store.profile().toString()
+        val version = c.packageManager.getPackageInfo(c.packageName, 0).lastUpdateTime.toString()
+        val extra = extraFile(posts(c))
+        // Going through the jobs takes a while, so it runs only when something it depends on changed.
+        val key = "${posts(c).lastModified()}|${extra.lastModified()}|${extra.length()}|${LocalDate.now()}|${profile.hashCode()}|$version"
+        if (key != store.judgedKey || !judged(c).exists()) {
+            val before = runCatching { JSONArray(judged(c).readText()) }.getOrNull()
+            val tmp = File(c.filesDir, "judged.tmp")
+            tmp.writeText(judgeAll(posts(c), JSONObject(profile), before, version).toString())
+            tmp.renameTo(judged(c))
+            store.judgedKey = key
+            read = null
         }
+        return withMoves(c, saved(c))
     }
 
     private const val NEWEST = "https://www.indgovtjobs.in/feeds/posts/summary?alt=json&max-results=1&orderby=updated"
@@ -246,10 +255,12 @@ object Repo {
         c.cacheDir.listFiles()?.filter { it.name.startsWith("notice-") && it.lastModified() < old }?.forEach { it.delete() }
     }
 
-    suspend fun download(c: Context) = withContext(Dispatchers.IO) {
+    /** [force]: the user asked, so every source is read now. [onPart] gets the jobs found so far during a long download. */
+    suspend fun download(c: Context, force: Boolean = false, onPart: (List<Job>) -> Unit = {}) = withContext(Dispatchers.IO) {
         lock.withLock {
-            app.applynext.core.download(posts(c), Store(c).profile())
-            Store(c).lastRefresh = System.currentTimeMillis()
+            seed(c)
+            val all = app.applynext.core.download(posts(c), Store(c).profile(), force) { onPart(judgeNow(c)) }
+            if (all) Store(c).lastRefresh = System.currentTimeMillis() // otherwise the next check carries on
         }
     }
 }

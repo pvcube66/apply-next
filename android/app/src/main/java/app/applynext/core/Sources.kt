@@ -83,12 +83,14 @@ private fun fetchChanged(since: String): List<JSONObject> {
 
 object SecondSource {
     const val SITE = "https://www.freejobalert.com/"
-    private val NATIONAL = listOf("government-jobs", "bank-jobs", "railway-jobs", "psu-jobs", "police-defence-jobs")
-    fun lists(me: Person) = NATIONAL + listOfNotNull(me.home?.page?.let { "$it-government-jobs" })
+    /** The first page lists the whole site, every state included. The others hold the few jobs it leaves out. */
+    val LISTS = listOf("latest-notifications", "psu-jobs", "government-jobs-without-exams", "female-government-jobs")
 
     // Below degree level, or a degree this profile cannot have.
     private const val GRADUATE = "graduat|bachelor|degree|b\\.?tech|\\bb\\.?e\\b|\\bmca\\b|\\bbca\\b|b\\.?sc"
     private const val TRAINEE_ONLY = "apprentic|\\bintern"
+    // Open to all of India even when the name has a state in it, e.g. NIT Goa. UPSC is not a UP body.
+    private const val CENTRAL = "\\b(UPSC|IIT|IIIT|NIT|IIM|IISER|AIIMS|ESIC|NIPER)\\b"
     private const val LOCAL =
         "district|collector|\\bdcpu\\b|\\bdhs\\b|zilla|zila|municipal|panchayat|anganwadi|\\b(TN|UP|MP|WB|HP|JK)[A-Z]*SC\\b|" +
         "arunachal|assam|bihar|chhattisgarh|\\bgoa\\b|gujarat|haryana|himachal|jharkhand|karnataka|kerala|madhya pradesh|" +
@@ -97,13 +99,24 @@ object SecondSource {
 
     private fun text(fragment: String) = unescape(fragment.sub("<[^>]+>", " ")).sub("\\s+", " ").strip_()
 
+    /** Every piece from [open] to [close]. The full list is close to 2 MB, too long for one pattern to walk through. */
+    private fun pieces(text: String, open: String, close: String): Sequence<String> = sequence {
+        var at = text.indexOf(open)
+        while (at >= 0) {
+            val end = text.indexOf(close, at)
+            if (end < 0) break
+            yield(text.substring(at, end + close.length))
+            at = text.indexOf(open, end)
+        }
+    }
+
     /** The job rows of one list page, read by column name. */
     fun rows(page: String): List<JSONObject> {
         val out = mutableListOf<JSONObject>()
-        for (table in rx("<table\\b.*?</table>", "is").hits(page).map { it.value }) {
-            val heads = rx("<th[^>]*>(.*?)</th>", "s").hits(table).map { text(it.groupValues[1]).lowercase() }.toList()
+        for (table in pieces(page, "<table", "</table>")) {
+            val heads = rx("<th\\b[^>]*>(.*?)</th>", "s").hits(table.substringBefore("<td")).map { text(it.groupValues[1]).lowercase() }.toList()
             if ("last date" !in heads) continue
-            for (row in rx("<tr[^>]*>(.*?)</tr>", "s").hits(table).map { it.groupValues[1] }) {
+            for (row in pieces(table, "<tr", "</tr>")) {
                 val cells = rx("<td[^>]*>(.*?)</td>", "s").hits(row).map { it.groupValues[1] }.toList()
                 val link = row.find("href=\"(${SITE}articles/[^\"]+?-(\\d+))\"", "")
                 if (cells.size < heads.size || link == null) continue
@@ -125,11 +138,13 @@ object SecondSource {
 
     /** District and other-state listings are left out; my own state's are kept. */
     private fun elsewhere(board: String, me: Person): Boolean {
+        if (board.has(CENTRAL)) return false
         val mine = me.home ?: return board.has(LOCAL)
         return board.sub(mine.own, " ", "i").has(LOCAL)
     }
 
     private fun levelFits(qualification: String, me: Person) = when {
+        qualification.isEmpty() -> true // not listed, so the job page has to tell
         me.below -> qualification.has(SCHOOL)
         else -> qualification.has(GRADUATE) || me.showLower && qualification.has(SCHOOL)
     }
@@ -155,23 +170,30 @@ object SecondSource {
         }
         body = body.sub("<a\\b[^>]*href=\"[^\"]*(freejobalert\\.com|whatsapp|instagram|t\\.me/|telegram|google\\.com)[^\"]*\"[^>]*>.*?</a>", "", "is")
         fun wrap(s: String) = JSONObject().put("\$t", s)
-        val post = parsePost(
+        fun parse(content: String) = parsePost(
             JSONObject()
                 .put("id", wrap(row.getString("id")))
                 .put("title", wrap(title.groupValues[1]))
-                .put("content", wrap(body))
+                .put("content", wrap(content))
                 .put("published", wrap(page.find("\"datePublished\"\\s*:\\s*\"([^\"]+)\"", "")?.groupValues?.get(1) ?: LocalDate.now().toString()))
                 .put("updated", wrap(page.find("\"dateModified\"\\s*:\\s*\"([^\"]+)\"", "")?.groupValues?.get(1) ?: ""))
                 .put("link", JSONArray().put(JSONObject().put("rel", "alternate").put("href", row.getString("url"))))
-        ) ?: return null
+        )
+        // Some pages never name the post in a table; the list does.
+        val post = parse(body)
+            ?: parse("<table><tr><td>Post Name</td><td>${row.text("post")}</td></tr></table>$body") ?: return null
         if (row.text("last_date").isNotEmpty()) post.put("last_date", row.text("last_date"))
         if (post.text("qualification").isEmpty()) post.put("qualification", row.text("qualification"))
         if (post.text("posts").isEmpty()) post.put("posts", row.text("post"))
         return post
     }
 
-    /** (new posts, ids that could not be read as a job). Ids in [known] are skipped. */
-    fun fetch(known: Set<String>, today: LocalDate, me: Person): Pair<List<JSONObject>, List<String>> {
+    /**
+     * Opens every listed job that could suit [me] and is not in [known], newest first. [save] gets each small batch
+     * as soon as it is read, so a phone that stops the app halfway loses nothing: the next run carries on.
+     * Returns false if the site could not be read to the end.
+     */
+    fun fetch(known: Set<String>, today: LocalDate, me: Person, save: (posts: List<JSONObject>, unreadable: List<String>) -> Unit): Boolean {
         val pool = Executors.newFixedThreadPool(4)
         try {
             fun open(urls: List<String>) = pool.invokeAll(urls.map { url ->
@@ -186,22 +208,31 @@ object SecondSource {
             }).map { it.get() }
 
             val found = LinkedHashMap<String, JSONObject>()
-            for (list in open(lists(me).map { "$SITE$it/" })) for (row in rows(list)) {
-                if (row.getString("id") !in known && wanted(row, today, me)) found[row.getString("id")] = row
+            for ((n, list) in LISTS.withIndex()) {
+                val rows = rows(open(listOf("$SITE$list/")).first())
+                if (n == 0 && rows.isEmpty()) return false
+                for (row in rows) if (row.getString("id") !in known && wanted(row, today, me)) found.putIfAbsent(row.getString("id"), row)
             }
-            val posts = mutableListOf<JSONObject>()
-            val unreadable = mutableListOf<String>()
-            val wantedRows = found.values.toList()
-            for ((row, page) in wantedRows.zip(open(wantedRows.map { it.getString("url") }))) {
-                if (page.isEmpty()) continue // try again next time
-                val post = runCatching { read(row, page) }.onFailure { println("could not read ${row.getString("url")} $it") }.getOrNull()
-                if (post != null) posts += post else unreadable += row.getString("id")
+            val newest = found.values.sortedByDescending { it.getString("id").removePrefix("fja-").toLongOrNull() ?: 0 }
+            for (batch in newest.chunked(BATCH)) {
+                val pages = open(batch.map { it.getString("url") })
+                if (pages.all { it.isEmpty() } && batch.size > 3) return false // connection lost
+                val posts = mutableListOf<JSONObject>()
+                val unreadable = mutableListOf<String>()
+                for ((row, page) in batch.zip(pages)) {
+                    if (page.isEmpty()) continue // try again next time
+                    val post = runCatching { read(row, page) }.onFailure { println("could not read ${row.getString("url")} $it") }.getOrNull()
+                    if (post != null) posts += post else unreadable += row.getString("id")
+                }
+                save(posts, unreadable)
             }
-            return posts to unreadable
+            return true
         } finally {
             pool.shutdown()
         }
     }
+
+    private const val BATCH = 24
 
     private val GENERIC = ("recruitment apply online posts post for of the and notification vacancy vacancies form last date " +
         "various out new grade officer assistant").split(" ").toSet()
@@ -211,14 +242,14 @@ object SecondSource {
 
     private fun count(post: JSONObject) = post.text("vacancies").find("\\d[\\d,]*", "")?.value?.replace(",", "")?.toLongOrNull()
 
-    /** The [extra] posts that the main source does not already have. When unsure, both are kept. */
-    fun withoutRepeats(main: List<JSONObject>, extra: List<JSONObject>): List<JSONObject> {
+    /** Tells whether the main source already has a post. When unsure, both are kept. */
+    fun repeats(main: List<JSONObject>): (JSONObject) -> Boolean {
         val seen = main.map { Triple(words(it), count(it), it.text("last_date")) }
-        return extra.filter { post ->
+        return { post ->
             val words = words(post)
             val count = count(post)
             val last = post.text("last_date")
-            seen.none { (w, c, d) ->
+            seen.any { (w, c, d) ->
                 val shared = words.intersect(w).size
                 shared > 0 && count != null && count != 0L && count == c && (count > 1 || last == d) ||
                     shared >= 2 && last.isNotEmpty() && last == d && !(count != null && count != 0L && c != null && c != 0L)
@@ -235,27 +266,66 @@ private fun expired(post: JSONObject, today: LocalDate): Boolean {
     return ChronoUnit.DAYS.between(LocalDate.parse(post.getString("published").take(10)), today) > NO_DATE_DAYS
 }
 
-private const val SECOND_EVERY_HOURS = 6L // its lists are large, so they are read less often
+private const val SECOND_EVERY_HOURS = 2L
+private const val SHOW_EVERY = 10 // batches between two updates of the screen
 
-/** Adds FreeJobAlert jobs. A failure here never stops the main refresh. */
-private fun addSecondSource(path: File, posts: LinkedHashMap<String, JSONObject>, today: LocalDate, me: Person) {
+/** Jobs from the second source, one per line, so they never have to be in memory all at once. */
+fun extraFile(path: File) = File(path.path + ".extra")
+
+private inline fun eachExtra(path: File, use: (line: String, post: JSONObject) -> Unit) {
+    val file = extraFile(path)
+    if (!file.exists()) return
+    file.bufferedReader().use { reader ->
+        while (true) {
+            val line = reader.readLine() ?: break
+            // A line cut short because the app was stopped while writing is skipped, and its job is read again.
+            val post = if (line.isEmpty()) null else runCatching { JSONObject(line) }.getOrNull()
+            if (post != null) use(line, post)
+        }
+    }
+}
+
+private fun replace(path: File, write: (File) -> Unit) {
+    val tmp = File(path.path + ".tmp")
+    write(tmp)
+    if (!tmp.renameTo(path)) throw IOException("Could not save the job list") // never leaves a half-written file
+}
+
+/** Adds FreeJobAlert jobs. A failure here never stops the main refresh. Returns false if some are still to be read. */
+private fun addSecondSource(path: File, today: LocalDate, me: Person, force: Boolean, onPart: () -> Unit): Boolean {
     val stateFile = File(path.path + ".fja")
+    val file = extraFile(path)
     val now = LocalDateTime.now()
     var state = runCatching { JSONObject(stateFile.readText()) }.getOrDefault(JSONObject())
     if (state.text("who") != me.searchKey) { // a different qualification or state: start again
-        posts.keys.removeAll { it.startsWith("fja-") }
+        file.delete()
         state = JSONObject()
     }
-    val have = posts.keys.filter { it.startsWith("fja-") }.toSet()
-    val skip = state.optJSONArray("skip")?.strings() ?: emptyList()
+    val skip = (state.optJSONArray("skip")?.strings() ?: emptyList()).toMutableList()
     val at = state.text("at")
-    if (have.isNotEmpty() && at.isNotEmpty() && ChronoUnit.HOURS.between(LocalDateTime.parse(at), now) < SECOND_EVERY_HOURS) return
+    if (!force && file.exists() && at.isNotEmpty() && ChronoUnit.HOURS.between(LocalDateTime.parse(at), now) < SECOND_EVERY_HOURS) return true
+    fun remember(at: String) = replace(stateFile) {
+        it.writeText(JSONObject().put("who", me.searchKey).put("at", at).put("skip", JSONArray(skip.takeLast(500))).toString())
+    }
     try {
-        val (new, unreadable) = SecondSource.fetch(have + skip, today, me)
-        new.forEach { posts[it.getString("id")] = it }
-        stateFile.writeText(JSONObject().put("who", me.searchKey).put("at", now.toString()).put("skip", JSONArray((skip + unreadable).takeLast(500))).toString())
+        val have = HashSet<String>()
+        replace(file) { tmp -> // leaves out closed jobs
+            tmp.bufferedWriter().use { out ->
+                eachExtra(path) { line, post -> if (!expired(post, today) && have.add(post.getString("id"))) out.append(line).append('\n') }
+            }
+        }
+        remember("")
+        var batches = 0
+        val done = SecondSource.fetch(have + skip, today, me) { posts, unreadable ->
+            if (posts.isNotEmpty()) file.appendText(posts.joinToString("\n", "\n", "\n"))
+            if (unreadable.isNotEmpty()) { skip += unreadable; remember("") }
+            if (batches++ % SHOW_EVERY == 0) onPart()
+        }
+        if (done) remember(now.toString())
+        return done
     } catch (e: Exception) {
         println("second source failed: $e")
+        return false
     }
 }
 
@@ -264,24 +334,24 @@ private val saving = Any()
 /**
  * Fetches posts and keeps the readable, still-open ones. With posts already saved,
  * only what changed since the newest of them is fetched. Without a [profile] only the main source is read.
+ * [force] reads the second source even if that was done a short while ago. [onPart] runs whenever there is more to show.
+ * Returns false if the second source could not be read to the end.
  */
-fun download(path: File, profile: JSONObject?): Int = synchronized(saving) {
+fun download(path: File, profile: JSONObject?, force: Boolean = false, onPart: () -> Unit = {}): Boolean = synchronized(saving) {
     val today = LocalDate.now()
     val posts = LinkedHashMap<String, JSONObject>()
-    runCatching { JSONArray(path.readText()).objects() }.getOrDefault(emptyList()).forEach { posts[it.getString("id")] = it }
-    val main = posts.values.filter { !it.getString("id").startsWith("fja-") }
-    val entries = if (main.isNotEmpty()) {
-        fetchChanged(LocalDate.parse(main.maxOf { it.getString("published").take(10) }).minusDays(2).toString())
+    // Older versions kept the second source's jobs in here too.
+    runCatching { JSONArray(path.readText()).objects() }.getOrDefault(emptyList())
+        .filter { !it.getString("id").startsWith("fja-") }.forEach { posts[it.getString("id")] = it }
+    val entries = if (posts.isNotEmpty()) {
+        fetchChanged(LocalDate.parse(posts.values.maxOf { it.getString("published").take(10) }).minusDays(2).toString())
     } else fetchAll().ifEmpty { throw IOException("The site returned no posts") }
     for (entry in entries) { // one odd post must not stop the refresh
         runCatching { parsePost(entry)?.let { posts[it.getString("id")] = it } }.onFailure { println("could not read a post: $it") }
     }
-    if (profile != null) addSecondSource(path, posts, today, Person(profile))
     val kept = posts.values.filter { !expired(it, today) }.sortedByDescending { it.getString("published") }
-    val tmp = File(path.path + ".tmp")
-    tmp.writeText(JSONArray(kept).toString())
-    if (!tmp.renameTo(path)) throw IOException("Could not save the job list") // never leaves a half-written file
-    kept.size
+    replace(path) { it.writeText(JSONArray(kept).toString()) }
+    profile == null || addSecondSource(path, today, Person(profile), force, onPart)
 }
 
 // ---------- judging ----------
@@ -302,19 +372,43 @@ fun photo(job: JSONObject, computers: Boolean = true): String {
     return PHOTO_RULES.firstOrNull { text.has(it.second, "") }?.first ?: if (computers && job.getBoolean("it")) "it" else "office"
 }
 
-/** Checks the saved posts against the profile. Works offline. */
-fun judgeAll(path: File, profile: JSONObject): JSONArray {
+/**
+ * Checks the saved posts against the profile. Works offline. An answer in [before] is used again when neither
+ * the post, the profile nor the app's [version] changed, because checking a post is the slow part.
+ */
+fun judgeAll(path: File, profile: JSONObject, before: JSONArray? = null, version: String = ""): JSONArray {
     val today = LocalDate.now()
-    val saved = JSONArray(path.readText()).objects()
-    val main = saved.filter { !it.getString("id").startsWith("fja-") }
-    val posts = main + SecondSource.withoutRepeats(main, saved.filter { it.getString("id").startsWith("fja-") })
+    val main = JSONArray(path.readText()).objects().filter { !it.getString("id").startsWith("fja-") }
+    val repeats = SecondSource.repeats(main)
     val mine = variants(profile)
     val computers = mine.any { Person(it).csit }
+    val old = HashMap<String, JSONObject>()
+    before?.objects()?.forEach { old[it.text("key")] = it }
+    val base = "$version|${profile.toString().hashCode()}"
     val out = JSONArray()
-    for (post in posts) {
-        if (expired(post, today)) continue
-        runCatching { judgeFor(post, mine, today).let { out.put(it.put("photo", photo(it, computers))) } }
-            .onFailure { println("could not judge: ${post.text("title")} $it") }
+    val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
+    val waiting = mutableListOf<Callable<JSONObject?>>()
+    fun finish() {
+        pool.invokeAll(waiting).forEach { job -> job.get()?.let(out::put) }
+        waiting.clear()
+    }
+    fun add(text: String, post: JSONObject) {
+        if (expired(post, today)) return
+        // Without a last date, age and experience are counted up to today.
+        val key = "${post.getString("id")}|${text.hashCode()}|$base|${if (post.text("last_date").isEmpty()) today else ""}"
+        waiting += Callable {
+            old[key] ?: runCatching { judgeFor(post, mine, today).let { it.put("photo", photo(it, computers)).put("key", key) } }
+                .onFailure { println("could not judge: ${post.text("title")} $it") }.getOrNull()
+        }
+        if (waiting.size >= 100) finish()
+    }
+    try {
+        main.forEach { add(it.toString(), it) }
+        val seen = HashSet<String>()
+        eachExtra(path) { line, post -> if (seen.add(post.getString("id")) && !repeats(post)) add(line, post) }
+        finish()
+    } finally {
+        pool.shutdown()
     }
     return out
 }

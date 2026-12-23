@@ -99,6 +99,10 @@ class RulesTest {
         val row = JSONObject().put("qualification", "Any Graduate").put("post", "Clerk").put("board", "Kerala Water Authority").put("last_date", "2027-01-01")
         assertEquals(false, SecondSource.wanted(row, TODAY, Person(PROFILE)))
         assertTrue(SecondSource.wanted(row, TODAY, person("Graduate", state = "Kerala")))
+        for (board in listOf("IIT Delhi", "UPSC", "NIT Goa", "ESIC Telangana"))
+            assertTrue(board, SecondSource.wanted(row.put("board", board), TODAY, Person(PROFILE)))
+        for (board in listOf("UPPSC", "MPPSC", "Goa PSC"))
+            assertEquals(board, false, SecondSource.wanted(row.put("board", board), TODAY, Person(PROFILE)))
     }
 
     @Test fun ageAndExperience() {
@@ -143,7 +147,7 @@ class RulesTest {
         fun job(title: String, posts: String) = JSONObject().put("title", title).put("vacancies", posts).put("last_date", "2027-01-01")
         val main = listOf(job("NABARD Assistant Manager Recruitment 2027", "158"), job("UPSC CDS 1 Notification", "451"))
         val extra = listOf(job("NABARD Grade A Recruitment 2026", "158"), job("UPSC NDA NA Recruitment", "394"))
-        assertEquals(listOf("UPSC NDA NA Recruitment"), SecondSource.withoutRepeats(main, extra).map { it.getString("title") })
+        assertEquals(listOf("UPSC NDA NA Recruitment"), extra.filterNot(SecondSource.repeats(main)).map { it.getString("title") })
     }
 
     @Test fun savedPostsAreJudgedAndExpiredOnesDropped() {
@@ -152,6 +156,20 @@ class RulesTest {
         val file = File.createTempFile("posts", ".json").apply { writeText(JSONArray(posts).toString()); deleteOnExit() }
         val out = judgeAll(file, PROFILE).objects()
         assertEquals(listOf("yes" to "bank"), out.map { it.getString("status") to it.getString("photo") })
+    }
+
+    @Test fun secondSourceJobsAreReadFromTheirOwnFile() {
+        val last = LocalDate.now().plusDays(20)
+        fun post(id: String, name: String) =
+            parsePost(entry("$name | Last Date ${"%02d-%02d-%d".format(last.dayOfMonth, last.monthValue, last.year)}", ANY))!!.put("id", id)
+        val file = File.createTempFile("posts", ".json").apply { writeText(JSONArray(listOf(post("1", "ABC Bank Officer"))).toString()); deleteOnExit() }
+        // The last line was cut short while it was being written.
+        extraFile(file).apply { writeText("${post("fja-2", "IIT Delhi Assistant")}\n\n{\"id\":\"fja-3\",\"ti"); deleteOnExit() }
+        val first = judgeAll(file, PROFILE)
+        assertEquals(listOf("1", "fja-2"), first.objects().map { it.getString("id") })
+        first.objects().forEach { it.put("mark", "kept") }
+        assertEquals(2, judgeAll(file, PROFILE, first).objects().count { it.has("mark") }) // nothing changed: same answers
+        assertEquals(0, judgeAll(file, PROFILE, first, "newer app").objects().count { it.has("mark") })
     }
 
     @Test fun noticeTopicsPointToTheRightPages() {

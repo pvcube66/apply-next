@@ -57,6 +57,11 @@ class MainActivity : ComponentActivity() {
         vm.reload() // the background check may have found it after this screen was loaded
     }
 
+    override fun onResume() {
+        super.onResume()
+        vm.opened()
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_UI_HIDDEN) Photos.clear()

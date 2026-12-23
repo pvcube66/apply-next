@@ -35,8 +35,8 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val store = Store(c)
         if (!store.described) return Result.success() // nothing to match against yet
         val stamp = Repo.siteStamp()
-        // The second source has no quick "anything new?" check, so it is also read every six hours.
-        val due = stamp != store.siteStamp || System.currentTimeMillis() - store.lastRefresh > 6 * 60 * 60 * 1000L
+        // The second source has no quick "anything new?" check, so it is also read every two hours.
+        val due = stamp != store.siteStamp || System.currentTimeMillis() - store.lastRefresh > 2 * 60 * 60 * 1000L
         val jobs = if (due) {
             Repo.download(c)
             Repo.cleanUp(c)

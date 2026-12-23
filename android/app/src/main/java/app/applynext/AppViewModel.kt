@@ -28,7 +28,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             rejudge()
             loading = false
             Repo.tidy()
-            if (store.described && System.currentTimeMillis() - store.lastRefresh > 3 * 60 * 60 * 1000L) refresh()
         }
     }
 
@@ -42,11 +41,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { rejudge() }
     }
 
-    fun refresh() {
+    /** The app came to the front: show what the background check found, and look again if that was a while ago. */
+    fun opened() {
+        if (!store.described || refreshing) return
+        if (System.currentTimeMillis() - store.lastRefresh > 30 * 60 * 1000L) refresh(force = false)
+        else if (!loading) reload()
+    }
+
+    fun refresh(force: Boolean = true) {
         if (refreshing) return
         refreshing = true
         viewModelScope.launch {
-            runCatching { Repo.download(getApplication()) }
+            runCatching { Repo.download(getApplication(), force) { part -> viewModelScope.launch { jobs = part; loading = false } } }
                 .onSuccess {
                     rejudge()
                     lastRefresh = store.lastRefresh
